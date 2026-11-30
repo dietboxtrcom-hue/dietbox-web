@@ -80,8 +80,9 @@ export async function POST(request: Request) {
 
     // 3. Ardışık sipariş numarası üret (Örn: DB-10001)
     const orderNumber = await generateSequentialOrderNumber(supabase)
+    const isEft = paymentMethod === 'eft'
 
-    // 4. Siparişi orders tablosuna kaydet
+    // 4. Siparişi orders tablosuna kaydet (Havale ise onaylanana kadar pending_payment)
     const { data: createdOrder, error: orderError } = await supabase
       .from('orders')
       .insert({
@@ -105,13 +106,13 @@ export async function POST(request: Request) {
         addons_total: Number(addonsTotal || 0),
         grand_total: Number(grandTotal),
         payment_method: paymentMethod,
-        payment_status: paymentMethod === 'eft' ? 'pending' : 'paid',
+        payment_status: isEft ? 'pending' : 'paid',
         height_cm: heightCm ? Number(heightCm) : null,
         weight_kg: weightKg ? Number(weightKg) : null,
         order_note: orderNote || null,
         invoice_type: invoiceType,
         invoice_details: invoiceDetails || {},
-        status: 'active',
+        status: isEft ? 'pending_payment' : 'active',
       })
       .select('*')
       .single()
@@ -123,12 +124,12 @@ export async function POST(request: Request) {
       )
     }
 
-    // 5. Günlük mutfak ve kurye sevkiyat satırlarını (order_deliveries) otomatik oluştur
+    // 5. Günlük mutfak ve kurye sevkiyat satırlarını oluştur (Havale ise onaylanana kadar beklet)
     const deliveryRows = schedule.deliveries.map((d) => ({
       order_id: createdOrder.id,
       delivery_date: d.delivery_date,
       package_quantity: d.package_quantity,
-      status: 'scheduled',
+      status: isEft ? 'pending_payment' : 'scheduled',
     }))
 
     const { error: deliveriesError } = await supabase

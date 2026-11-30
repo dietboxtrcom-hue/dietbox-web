@@ -165,6 +165,7 @@ export default function OrderDetailModal({
               onChange={(e) => setStatus(e.target.value)}
               className="w-full border border-slate-300 bg-white rounded-xl px-3 py-2 text-xs font-bold"
             >
+              <option value="pending_payment">Havale Onayı Bekliyor</option>
               <option value="active">Aktif / Onaylandı</option>
               <option value="preparing">Hazırlanıyor</option>
               <option value="completed">Tamamlandı</option>

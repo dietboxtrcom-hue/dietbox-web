@@ -53,7 +53,6 @@ import {
   BarChart3,
   BookOpen,
   ClipboardList,
-  MessageSquarePlus,
   Megaphone,
   PlusCircle,
 } from 'lucide-react'
@@ -828,9 +827,14 @@ export default function AdminDashboardPage() {
                         <span className="font-extrabold text-slate-900">
                           {o.order_number} — {o.customer_name} ({o.customer_phone})
                         </span>
+                        {o.status === 'pending_payment' && (
+                          <span className="ml-2 bg-amber-100 text-amber-900 border border-amber-300 text-[10px] font-extrabold px-2 py-0.5 rounded-full">
+                            Havale Onayı Bekliyor
+                          </span>
+                        )}
                         <p className="text-slate-500 mt-0.5">
                           {o.package_title} ({o.duration_days} Gün) • {o.district_name} /{' '}
-                          {o.neighborhood_name} • Başlangıç: {o.start_date}
+                          {o.neighborhood_name} • Başlangıç: {formatDateTR(o.start_date)}
                         </p>
                       </div>
                       <span className="font-extrabold text-emerald-700 text-sm">
@@ -893,7 +897,7 @@ export default function AdminDashboardPage() {
 
               {dailyDispatchList.length === 0 ? (
                 <div className="text-center py-12 text-slate-500 text-sm">
-                  <strong>{selectedDate}</strong> tarihinde planlanmış sevkiyat bulunmuyor.
+                  <strong>{formatDateTR(selectedDate)}</strong> tarihinde planlanmış sevkiyat bulunmuyor.
                 </div>
               ) : (
                 <div className="overflow-x-auto">
@@ -1205,10 +1209,16 @@ export default function AdminDashboardPage() {
                 {orders.map((order) => {
                   const orderDeliveries = deliveries.filter((d) => d.order_id === order.id)
                   const isExpanded = expandedOrderId === order.id
+                  const isPendingPayment = order.status === 'pending_payment'
+
                   return (
                     <div
                       key={order.id}
-                      className="border border-slate-200 rounded-2xl p-4 space-y-3"
+                      className={`border rounded-2xl p-4 space-y-3 ${
+                        isPendingPayment
+                          ? 'border-amber-300 bg-amber-50/30'
+                          : 'border-slate-200 bg-white'
+                      }`}
                     >
                       <div className="flex flex-wrap items-center justify-between gap-4">
                         <div>
@@ -1218,6 +1228,11 @@ export default function AdminDashboardPage() {
                             </span>
                             <span className="font-bold text-slate-900">{order.customer_name}</span>
                             <span className="text-xs text-slate-500">({order.customer_phone})</span>
+                            {isPendingPayment && (
+                              <span className="bg-amber-100 text-amber-900 border border-amber-300 text-[10px] font-extrabold px-2.5 py-0.5 rounded-full">
+                                Havale Onayı Bekliyor
+                              </span>
+                            )}
                             {Number(order.balance_due || 0) > 0 && (
                               <span className="bg-red-100 text-red-700 text-[10px] font-extrabold px-2 py-0.5 rounded-full">
                                 Bakiye: {formatTRY(order.balance_due)}
@@ -1230,13 +1245,48 @@ export default function AdminDashboardPage() {
                               {order.district_name} / {order.neighborhood_name}
                             </strong>{' '}
                             • Bitiş:{' '}
-                            <strong className="text-emerald-700">{formatDateTR(order.estimated_end_date)}</strong>
+                            <strong className="text-emerald-700">
+                              {formatDateTR(order.estimated_end_date)}
+                            </strong>
                           </p>
                         </div>
                         <div className="flex flex-wrap items-center gap-2">
                           <span className="text-base font-extrabold text-emerald-700 mr-1">
                             {formatTRY(order.grand_total)}
                           </span>
+
+                          {isPendingPayment && (
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                if (
+                                  !confirm(
+                                    `${order.order_number} numaralı siparişin havalesini onaylayıp sevkiyatı başlatmak istiyor musunuz?`
+                                  )
+                                )
+                                  return
+                                const res = await fetch('/api/admin/operations', {
+                                  method: 'POST',
+                                  headers: { 'Content-Type': 'application/json' },
+                                  body: JSON.stringify({
+                                    action: 'update_order_ops',
+                                    payload: {
+                                      orderId: order.id,
+                                      status: 'active',
+                                      payment_status: 'paid',
+                                    },
+                                  }),
+                                })
+                                if (res.ok) fetchAllData()
+                                else alert('Onaylanamadı.')
+                              }}
+                              className="bg-amber-500 hover:bg-emerald-600 text-white text-xs font-extrabold px-3.5 py-2 rounded-xl inline-flex items-center gap-1.5 cursor-pointer transition"
+                            >
+                              <CheckCircle2 className="w-3.5 h-3.5" />
+                              Havale Geldi / Başlat
+                            </button>
+                          )}
+
                           <button
                             type="button"
                             onClick={() => setDetailOrder(order)}
@@ -1265,7 +1315,9 @@ export default function AdminDashboardPage() {
                               <div
                                 key={del.id}
                                 className={`p-2.5 rounded-xl border text-xs flex flex-col justify-between ${
-                                  del.status === 'frozen'
+                                  del.status === 'pending_payment'
+                                    ? 'bg-amber-50 border-amber-200 text-amber-900'
+                                    : del.status === 'frozen'
                                     ? 'bg-blue-50 border-blue-200 text-blue-800'
                                     : del.status === 'delivered'
                                     ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
@@ -1275,9 +1327,14 @@ export default function AdminDashboardPage() {
                                 }`}
                               >
                                 <div>
-                                  <span className="font-bold block">{formatDateTR(del.delivery_date)}</span>
+                                  <span className="font-bold block">
+                                    {formatDateTR(del.delivery_date)}
+                                  </span>
                                   <span className="text-[11px] opacity-80">
-                                    {del.package_quantity} Paket • {del.status}
+                                    {del.package_quantity} Paket •{' '}
+                                    {del.status === 'pending_payment'
+                                      ? 'Havale Bekliyor'
+                                      : del.status}
                                   </span>
                                 </div>
 

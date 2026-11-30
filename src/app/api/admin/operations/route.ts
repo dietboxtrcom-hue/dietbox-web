@@ -209,7 +209,7 @@ export async function POST(request: Request) {
       })
     }
 
-    // 2. ÜYE TAKİP PANOSUNDAN HIZLI GÜNCELLEME (PAKET ÇEVİRME, 1 GÜNLÜK ADRES, NOTLAR, BAKİYE)
+    // 2. ÜYE TAKİP PANOSUNDAN HIZLI GÜNCELLEME (PAKET ÇEVİRME, 1 GÜNLÜK ADRES, NOTLAR, BAKİYE, HAVALE ONAYI)
     if (action === 'update_order_ops') {
       const {
         orderId,
@@ -313,6 +313,16 @@ export async function POST(request: Request) {
       if (error) {
         return NextResponse.json({ error: error.message }, { status: 500 })
       }
+
+      // Havale onayı verildiğinde bekleyen teslimat günlerini sevkiyata aç
+      if (status === 'active' || payment_status === 'paid') {
+        await supabase
+          .from('order_deliveries')
+          .update({ status: 'scheduled' })
+          .eq('order_id', orderId)
+          .eq('status', 'pending_payment')
+      }
+
       return NextResponse.json({ success: true, changed_fields: nextChanged })
     }
 
