@@ -13,6 +13,7 @@ export async function POST(request: Request) {
       neighborhoodId,
       neighborhoodName,
       fullAddress,
+      courierNote,
       changeMode = 'permanent', // 'permanent' | 'single_day'
       targetDate,
     } = body
@@ -57,6 +58,9 @@ export async function POST(request: Request) {
       address: todayStr,
     }
 
+    const courierUpdate =
+      courierNote !== undefined ? { courier_note: String(courierNote).trim() || null } : {}
+
     // 1 GÜNLÜK GEÇİCİ ADRES DEĞİŞİKLİĞİ
     if (changeMode === 'single_day') {
       if (!targetDate) {
@@ -93,6 +97,7 @@ export async function POST(request: Request) {
         .update({
           temp_address_changes: nextTemp,
           changed_fields: nextChanged,
+          ...courierUpdate,
         })
         .eq('id', orderId)
 
@@ -123,6 +128,7 @@ export async function POST(request: Request) {
         neighborhood_name: String(neighborhoodName).trim(),
         full_address: String(fullAddress).trim(),
         changed_fields: nextChanged,
+        ...courierUpdate,
       })
       .eq('id', orderId)
 

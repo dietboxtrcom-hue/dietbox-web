@@ -872,6 +872,32 @@ export default function CheckoutPage() {
                       key={pv.cartItemId}
                       className="bg-emerald-50/80 border border-emerald-200 rounded-xl p-3.5 flex flex-wrap items-center justify-between gap-3 text-xs text-emerald-950"
                     >
+                      {/* TESLİMAT SAATLERİ BİLGİLENDİRME NOTU */}
+              <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 flex items-start gap-3 text-xs text-slate-700 leading-relaxed">
+                <Truck className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+                <div className="space-y-1">
+                  <p>
+                    Teslimatlarımız her gün sabah <strong>06:00 – 09:30</strong> saatleri arasında
+                    gerçekleştirilmektedir.
+                  </p>
+                  <p>
+                    Kurye ekiplerimizin planlı teslimat güzergâhları doğrultusunda teslimat saatleri
+                    kişiye özel olarak belirlenememektedir.
+                  </p>
+                  <p>
+                    Özel teslimat saati talepleriniz için{' '}
+                    <a
+                      href="https://wa.me/905421482021"
+                      target="_blank"
+                      rel="noreferrer"
+                      className="font-bold underline text-emerald-700 hover:text-emerald-900"
+                    >
+                      WhatsApp hattımız
+                    </a>{' '}
+                    üzerinden bizimle iletişime geçebilirsiniz.
+                  </p>
+                </div>
+              </div>
                       <div className="flex items-center gap-2">
                         <PineappleIcon className="w-4 h-4 shrink-0" />
                         <span>

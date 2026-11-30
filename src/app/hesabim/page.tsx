@@ -72,6 +72,7 @@ export default function CustomerAccountPage() {
     neighborhood: '',
     neighborhood_id: '',
     full_address: '',
+    courier_note: '',
     height_cm: '',
     weight_kg: '',
     target_weight_kg: '',
@@ -86,13 +87,14 @@ export default function CustomerAccountPage() {
   const [loadingOrders, setLoadingOrders] = useState(false)
   const [freezingId, setFreezingId] = useState<string | null>(null)
 
-  // Sipariş Adres Değişikliği Modal State'i (Kalıcı + 1 Günlük Tarihli)
+  // Sipariş Adres Değişikliği Modal State'i (Kalıcı + 1 Günlük Tarihli + Kurye Notu)
   const [addressModalOrder, setAddressModalOrder] = useState<any | null>(null)
   const [addrChangeMode, setAddrChangeMode] = useState<'single_day' | 'permanent'>('single_day')
   const [addrTargetDate, setAddrTargetDate] = useState<string>('')
   const [addrDistrictId, setAddrDistrictId] = useState<string>('')
   const [addrNeighborhoodId, setAddrNeighborhoodId] = useState<string>('')
   const [addrFullText, setAddrFullText] = useState<string>('')
+  const [addrCourierNote, setAddrCourierNote] = useState<string>('')
   const [savingAddress, setSavingAddress] = useState(false)
 
   const fetchOrdersFromApi = async (params: {
@@ -187,6 +189,7 @@ export default function CustomerAccountPage() {
           neighborhood: matchedNeighborhood?.name || prof?.neighborhood || '',
           neighborhood_id: matchedNeighborhood?.id ? String(matchedNeighborhood.id) : '',
           full_address: prof?.full_address || '',
+          courier_note: prof?.courier_note || '',
           height_cm: prof?.height_cm || '',
           weight_kg: prof?.weight_kg || '',
           target_weight_kg: prof?.target_weight_kg || '',
@@ -297,6 +300,7 @@ export default function CustomerAccountPage() {
         neighborhood: profile.neighborhood,
         neighborhood_id: profile.neighborhood_id ? Number(profile.neighborhood_id) : null,
         full_address: profile.full_address,
+        courier_note: profile.courier_note,
         height_cm: profile.height_cm ? Number(profile.height_cm) : null,
         weight_kg: profile.weight_kg ? Number(profile.weight_kg) : null,
         target_weight_kg: profile.target_weight_kg ? Number(profile.target_weight_kg) : null,
@@ -313,7 +317,7 @@ export default function CustomerAccountPage() {
       alert(error.message)
     } else {
       alert(
-        'Profil, mahalle, fatura ve beslenme bilgileriniz kaydedildi! Sipariş ekranında otomatik doldurulacaktır.'
+        'Profil, mahalle, kurye notu, fatura ve beslenme bilgileriniz kaydedildi! Sipariş ekranında otomatik doldurulacaktır.'
       )
       fetchOrdersFromApi({
         userId: authUser.id,
@@ -362,9 +366,15 @@ export default function CustomerAccountPage() {
   const today = startOfDay(new Date())
   const todayIstanbulStr = format(getIstanbulNow().istanbulDayStart, 'yyyy-MM-dd')
 
-  const openAddressModal = (order: any, eligibleDates: string[], defaultMode: 'single_day' | 'permanent' = 'single_day') => {
+  const openAddressModal = (
+    order: any,
+    eligibleDates: string[],
+    defaultMode: 'single_day' | 'permanent' = 'single_day'
+  ) => {
     if (eligibleDates.length === 0) {
-      alert('Bu siparişte saat kuralına uygun adres değişikliği yapılabilecek açık teslimat günü bulunmuyor.')
+      alert(
+        'Bu siparişte saat kuralına uygun adres değişikliği yapılabilecek açık teslimat günü bulunmuyor.'
+      )
       return
     }
 
@@ -382,6 +392,7 @@ export default function CustomerAccountPage() {
     setAddrDistrictId(dMatch ? String(dMatch.id) : districts[0] ? String(districts[0].id) : '')
     setAddrNeighborhoodId(nMatch ? String(nMatch.id) : '')
     setAddrFullText(defaultMode === 'permanent' ? order.full_address || '' : '')
+    setAddrCourierNote(order.courier_note || profile.courier_note || '')
     setAddrChangeMode(defaultMode)
     setAddrTargetDate(eligibleDates[0])
     setAddressModalOrder({ ...order, _eligibleDates: eligibleDates })
@@ -415,6 +426,7 @@ export default function CustomerAccountPage() {
           neighborhoodId: nObj.id,
           neighborhoodName: nObj.name,
           fullAddress: addrFullText.trim(),
+          courierNote: addrCourierNote.trim(),
           changeMode: addrChangeMode,
           targetDate: addrChangeMode === 'single_day' ? addrTargetDate : undefined,
         }),
@@ -718,6 +730,19 @@ export default function CustomerAccountPage() {
                         className="w-full border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm"
                       />
                     </div>
+
+                    <div className="sm:col-span-2">
+                      <label className="block text-xs font-bold text-sky-800 mb-1">
+                        Kurye Notu <span className="font-normal text-slate-400">(Opsiyonel)</span>
+                      </label>
+                      <textarea
+                        rows={2}
+                        value={profile.courier_note}
+                        onChange={(e) => setProfile({ ...profile, courier_note: e.target.value })}
+                        placeholder="Örn: Zile basmayın, güvenliğe bırakın..."
+                        className="w-full border border-sky-200 rounded-xl px-3.5 py-2.5 text-sm"
+                      />
+                    </div>
                   </div>
                 </div>
 
@@ -950,8 +975,8 @@ export default function CustomerAccountPage() {
               </button>
             </form>
 
-            {/* Dondurma ve Adres Değişikliği Kuralları Bilgi Bandı */}
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            {/* Dondurma, Adres Değişikliği ve Teslimat Saatleri Bilgi Bandı */}
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
               <div className="bg-blue-50/80 border border-blue-200 rounded-2xl px-4 py-3 text-xs text-blue-950 flex items-start gap-2.5">
                 <Clock className="w-4 h-4 text-blue-600 shrink-0 mt-0.5" />
                 <span>
@@ -959,6 +984,7 @@ export default function CustomerAccountPage() {
                   <strong>1 gün önce saat 12:00&apos;ye kadar</strong> tek tıkla gününüzü dondurabilirsiniz.
                 </span>
               </div>
+
               <div className="bg-amber-50/80 border border-amber-200 rounded-2xl px-4 py-3 text-xs text-amber-950 flex items-start gap-2.5">
                 <MapPin className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
                 <span>
@@ -967,6 +993,32 @@ export default function CustomerAccountPage() {
                   <strong>Cuma 14:00</strong>, Pazartesi teslimatı için{' '}
                   <strong>Cumartesi 12:00</strong>&apos;ye kadar değiştirebilirsiniz.
                 </span>
+              </div>
+
+              <div className="bg-emerald-50/80 border border-emerald-200 rounded-2xl px-4 py-3 text-xs text-emerald-950 flex items-start gap-2.5">
+                <Clock className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+                <div className="space-y-1 leading-relaxed">
+                  <p>
+                    <strong>Teslimat Saatleri:</strong> Teslimatlarımız her gün sabah{' '}
+                    <strong>06:00 – 09:30</strong> saatleri arasında gerçekleştirilmektedir.
+                  </p>
+                  <p>
+                    Kurye ekiplerimizin planlı teslimat güzergâhları doğrultusunda teslimat saatleri
+                    kişiye özel olarak belirlenememektedir.
+                  </p>
+                  <p>
+                    Özel teslimat saati talepleriniz için{' '}
+                    <a
+                      href={`https://wa.me/${(settings?.whatsapp || '905421482021').replace(/\D/g, '')}`}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="font-bold underline text-emerald-700 hover:text-emerald-900"
+                    >
+                      WhatsApp hattımız
+                    </a>{' '}
+                    üzerinden bizimle iletişime geçebilirsiniz.
+                  </p>
+                </div>
               </div>
             </div>
 
@@ -1032,6 +1084,11 @@ export default function CustomerAccountPage() {
                             {order.district_name} / {order.neighborhood_name} — {order.full_address}
                           </span>
                         </p>
+                        {order.courier_note && (
+                          <p className="text-[11px] font-semibold text-sky-800 bg-sky-50 border border-sky-200 rounded-lg px-2.5 py-1 w-fit">
+                            Kurye Notu: {order.courier_note}
+                          </p>
+                        )}
                       </div>
 
                       <div className="flex flex-col sm:items-end gap-2">
@@ -1178,12 +1235,12 @@ export default function CustomerAccountPage() {
         )}
       </main>
 
-      {/* SİPARİŞ ADRES DEĞİŞİKLİĞİ MODALI (1 GÜNLÜK TARİHLİ VEYA KALICI) */}
+      {/* SİPARİŞ ADRES DEĞİŞİKLİĞİ MODALI (1 GÜNLÜK TARİHLİ VEYA KALICI + KURYE NOTU) */}
       {addressModalOrder && (
         <div className="fixed inset-0 bg-slate-950/70 z-50 flex items-center justify-center p-4">
           <form
             onSubmit={handleSaveOrderAddress}
-            className="bg-white rounded-3xl max-w-lg w-full p-6 space-y-4 shadow-2xl"
+            className="bg-white rounded-3xl max-w-lg w-full p-6 space-y-4 shadow-2xl max-h-[92vh] overflow-y-auto"
           >
             <div className="flex items-center justify-between border-b border-slate-200 pb-3">
               <div>
@@ -1307,12 +1364,25 @@ export default function CustomerAccountPage() {
                   : 'Yeni Kalıcı Açık Adres *'}
               </label>
               <textarea
-                rows={3}
+                rows={2}
                 required
-                placeholder="Cadde, sokak, bina, daire ve kurye notu..."
+                placeholder="Cadde, sokak, bina ve daire bilgileri..."
                 value={addrFullText}
                 onChange={(e) => setAddrFullText(e.target.value)}
                 className="w-full border border-slate-300 rounded-xl px-3.5 py-2.5 text-xs"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold text-sky-800 mb-1">
+                Kurye Notu <span className="font-normal text-slate-400">(Opsiyonel)</span>
+              </label>
+              <textarea
+                rows={2}
+                placeholder="Örn: Zile basmayın, güvenliğe bırakın..."
+                value={addrCourierNote}
+                onChange={(e) => setAddrCourierNote(e.target.value)}
+                className="w-full border border-sky-200 rounded-xl px-3.5 py-2.5 text-xs"
               />
             </div>
 

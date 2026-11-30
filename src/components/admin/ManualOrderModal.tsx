@@ -78,6 +78,7 @@ export default function ManualOrderModal({
   const [districtId, setDistrictId] = useState<number>(activeDistricts[0]?.id || 0)
   const [neighborhoodId, setNeighborhoodId] = useState<number>(0)
   const [fullAddress, setFullAddress] = useState('')
+  const [courierNote, setCourierNote] = useState('')
   const [heightCm, setHeightCm] = useState('')
   const [weightKg, setWeightKg] = useState('')
 
@@ -158,6 +159,7 @@ export default function ManualOrderModal({
       setCustomerName(found.name || '')
       setCustomerEmail(found.email || '')
       setFullAddress(found.address || '')
+      if (found.courier_note) setCourierNote(found.courier_note)
       if (found.height) setHeightCm(String(found.height))
       if (found.weight) setWeightKg(String(found.weight))
       if (found.notes) setOrderNote(found.notes)
@@ -206,6 +208,7 @@ export default function ManualOrderModal({
             neighborhoodId: selNeigh?.id || null,
             neighborhoodName: selNeigh?.name || '',
             fullAddress,
+            courierNote,
             packageId: isCustomMenu ? null : selectedPkg?.id || null,
             packageTitle: isCustomMenu
               ? `Özel Menü (${durationDays} Günlük)`
@@ -362,7 +365,9 @@ export default function ManualOrderModal({
 
             <div className="grid grid-cols-2 gap-2">
               <div>
-                <label className="block text-[11px] font-bold text-slate-600 mb-1">Boy (cm)</label>
+                <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                  Boy (cm) <span className="font-normal text-slate-400">(Opsiyonel)</span>
+                </label>
                 <input
                   type="number"
                   placeholder="170"
@@ -372,7 +377,9 @@ export default function ManualOrderModal({
                 />
               </div>
               <div>
-                <label className="block text-[11px] font-bold text-slate-600 mb-1">Kilo (kg)</label>
+                <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                  Kilo (kg) <span className="font-normal text-slate-400">(Opsiyonel)</span>
+                </label>
                 <input
                   type="number"
                   step="0.1"
@@ -391,10 +398,23 @@ export default function ManualOrderModal({
               <input
                 type="text"
                 required
-                placeholder="Sokak, bina, daire, kurye tarif notu..."
+                placeholder="Cadde, sokak, bina ve daire bilgileri..."
                 value={fullAddress}
                 onChange={(e) => setFullAddress(e.target.value)}
                 className="w-full border border-slate-300 bg-white rounded-xl px-3 py-2 text-xs"
+              />
+            </div>
+
+            <div className="sm:col-span-3">
+              <label className="block text-[11px] font-bold text-sky-800 mb-1">
+                Kurye Notu <span className="font-normal text-slate-400">(Opsiyonel)</span>
+              </label>
+              <input
+                type="text"
+                placeholder="Örn: Zile basmayın, güvenliğe bırakın..."
+                value={courierNote}
+                onChange={(e) => setCourierNote(e.target.value)}
+                className="w-full border border-sky-200 bg-white rounded-xl px-3 py-2 text-xs"
               />
             </div>
           </div>
@@ -527,7 +547,7 @@ export default function ManualOrderModal({
           </div>
         </div>
 
-        {/* 3. DİYETİSYEN NOTU, ALERJEN & BAKİYE */}
+        {/* 3. DİYETİSYEN NOTU, MUTFAK NOTU & BAKİYE */}
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
           <div>
             <label className="block text-[11px] font-bold text-slate-700 mb-1">
@@ -543,15 +563,15 @@ export default function ManualOrderModal({
           </div>
 
           <div>
-            <label className="block text-[11px] font-bold text-slate-700 mb-1">
-              Alerjen / Mutfak Kısıt Notu
+            <label className="block text-[11px] font-bold text-red-700 mb-1">
+              Notlar (Mutfak / Alerjen)
             </label>
             <input
               type="text"
               placeholder="Örn: Domates, kılçıklı balık yemez, tuzsuz"
               value={orderNote}
               onChange={(e) => setOrderNote(e.target.value)}
-              className="w-full border border-slate-300 rounded-xl px-3 py-2 text-xs"
+              className="w-full border border-red-200 rounded-xl px-3 py-2 text-xs"
             />
           </div>
 

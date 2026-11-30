@@ -56,6 +56,10 @@ function formatDateTR(dateStr?: string | null): string {
   }
 }
 
+function hasFixedDaysInTitle(title: string): boolean {
+  return /\b\d+\s*(günlük|gunluk|gün|gun)\b/i.test(String(title || ''))
+}
+
 export default function MemberTrackingBoard({
   orders,
   deliveries,
@@ -71,6 +75,9 @@ export default function MemberTrackingBoard({
 
   // Düzenle Modalı Ek Araçları: Paket Çevirme & 1 Günlük Adres Değişikliği
   const [showConvertPackage, setShowConvertPackage] = useState(false)
+  const [convertTargetPkg, setConvertTargetPkg] = useState('')
+  const [convertDays, setConvertDays] = useState('')
+
   const [showTempAddress, setShowTempAddress] = useState(false)
   const [tempAddrDate, setTempAddrDate] = useState('')
   const [tempAddrText, setTempAddrText] = useState('')
@@ -175,7 +182,6 @@ export default function MemberTrackingBoard({
       )
     }
 
-    // Yeni sipariş en üste
     list.sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')))
 
     return list
@@ -184,9 +190,22 @@ export default function MemberTrackingBoard({
   const openEditModal = (order: any) => {
     setEditingOrder({ ...order })
     setShowConvertPackage(false)
+    setConvertTargetPkg('')
+    setConvertDays(String(order.remainingDays || order.duration_days || ''))
     setShowTempAddress(false)
     setTempAddrDate('')
     setTempAddrText('')
+  }
+
+  const applyConvertedPackageTitle = (pkgName: string, daysStr: string) => {
+    if (!pkgName || !editingOrder) return
+    if (hasFixedDaysInTitle(pkgName)) {
+      setEditingOrder((prev: any) => ({ ...prev, package_title: pkgName }))
+    } else {
+      const cleanDays = daysStr.trim()
+      const nextTitle = cleanDays ? `${pkgName} (${cleanDays} Günlük)` : pkgName
+      setEditingOrder((prev: any) => ({ ...prev, package_title: nextTitle }))
+    }
   }
 
   const handleSaveOpsEdit = async (e: React.FormEvent) => {
@@ -269,6 +288,8 @@ export default function MemberTrackingBoard({
     })
     if (res.ok) onRefresh()
   }
+
+  const isSelectedConvertPkgFixed = hasFixedDaysInTitle(convertTargetPkg)
 
   return (
     <div className="space-y-5">
@@ -570,35 +591,68 @@ export default function MemberTrackingBoard({
               </button>
             </div>
 
-            {/* PAKET ÇEVİRME KUTUSU */}
+            {/* PAKET ÇEVİRME KUTUSU (GÜN SAYISI SEÇİMLİ) */}
             {showConvertPackage && (
-              <div className="bg-purple-50/70 border border-purple-200 rounded-2xl p-4 space-y-2.5">
+              <div className="bg-purple-50/70 border border-purple-200 rounded-2xl p-4 space-y-3">
                 <span className="block text-xs font-extrabold text-purple-950">
                   Yeni Pakete Çevir (Eski paket altta farklı renkte saklanır):
                 </span>
-                {packages.length > 0 && (
-                  <select
-                    defaultValue=""
-                    onChange={(e) => {
-                      if (!e.target.value) return
-                      setEditingOrder({
-                        ...editingOrder,
-                        package_title: `${e.target.value} (${editingOrder.duration_days || 14} Günlük)`,
-                      })
-                    }}
-                    className="w-full border border-purple-300 bg-white rounded-xl px-3 py-2 text-xs font-bold"
-                  >
-                    <option value="">-- Hazır Paketlerden Seçin --</option>
-                    {packages.map((p) => (
-                      <option key={p.id} value={p.title}>
-                        {p.title}
-                      </option>
-                    ))}
-                    <option value="Özel Menü">Özel Menü (Kişiye Özel)</option>
-                  </select>
-                )}
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                  <div className={isSelectedConvertPkgFixed ? 'sm:col-span-3' : 'sm:col-span-2'}>
+                    <label className="block text-[11px] font-bold text-purple-900 mb-1">
+                      Yeni Paket Seçin
+                    </label>
+                    <select
+                      value={convertTargetPkg}
+                      onChange={(e) => {
+                        const val = e.target.value
+                        setConvertTargetPkg(val)
+                        applyConvertedPackageTitle(val, convertDays)
+                      }}
+                      className="w-full border border-purple-300 bg-white rounded-xl px-3 py-2 text-xs font-bold"
+                    >
+                      <option value="">-- Hazır Paketlerden Seçin --</option>
+                      {packages.map((p) => (
+                        <option key={p.id} value={p.title}>
+                          {p.title}
+                        </option>
+                      ))}
+                      <option value="Özel Menü">Özel Menü (Kişiye Özel)</option>
+                    </select>
+                  </div>
+
+                  {!isSelectedConvertPkgFixed && (
+                    <div>
+                      <label className="block text-[11px] font-bold text-purple-900 mb-1">
+                        Kaç Günlük Çevriliyor?
+                      </label>
+                      <input
+                        type="number"
+                        min={1}
+                        max={90}
+                        placeholder="Örn: 7"
+                        value={convertDays}
+                        onChange={(e) => {
+                          const val = e.target.value
+                          setConvertDays(val)
+                          if (convertTargetPkg) {
+                            applyConvertedPackageTitle(convertTargetPkg, val)
+                          }
+                        }}
+                        className="w-full border border-purple-300 bg-white rounded-xl px-3 py-2 text-xs font-bold"
+                      />
+                    </div>
+                  )}
+                </div>
+
                 <p className="text-[11px] text-purple-800">
                   Mevcut Paket: <strong>{editingOrder.shortPackage}</strong>
+                  {isSelectedConvertPkgFixed && (
+                    <span className="ml-2 text-purple-700">
+                      (Seçilen paketin gün sayısı paket adında sabittir)
+                    </span>
+                  )}
                 </p>
               </div>
             )}

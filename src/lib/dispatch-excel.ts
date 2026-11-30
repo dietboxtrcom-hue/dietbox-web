@@ -25,7 +25,7 @@ export function getShortPackageName(rawTitle: string): string {
 
 function is21DayDetoxPackage(order: any): boolean {
   const title = String(order?.package_title || '').toLocaleLowerCase('tr-TR')
-  const has21 = /(^|\s|\()21(\s\vert{}günlük\vert{}gunluk\vert{}$\vert{}\))/.test(title) || Number(order?.duration_days) === 21
+  const has21 = /(^|\s|\()21(\s|günlük|gunluk|$|\))/.test(title) || Number(order?.duration_days) === 21
   if (!has21) return false
   return (
     title.includes('detoks') ||
@@ -220,19 +220,21 @@ export async function exportStyledDispatchExcel(
     'NOTLAR (MUTFAK / ALERJEN)',
     'TELEFON',
     'İLÇE / MAHALLE & AÇIK ADRES',
+    'KURYE NOTU',
     'SİPARİŞ NO',
   ]
 
   ws.columns = [
-    { width: 11 }, // 1: ADET
-    { width: 19 }, // 2: AD SOYAD
-    { width: 21 }, // 3: PAKET
-    { width: 16 }, // 4: KALORİ / DİYETİSYEN
-    { width: 19 }, // 5: ÖZELLEŞTİRME / ÖĞÜN
-    { width: 20 }, // 6: NOTLAR (MUTFAK / ALERJEN)
+    { width: 10 }, // 1: ADET
+    { width: 18 }, // 2: AD SOYAD
+    { width: 20 }, // 3: PAKET
+    { width: 15 }, // 4: KALORİ / DİYETİSYEN
+    { width: 18 }, // 5: ÖZELLEŞTİRME / ÖĞÜN
+    { width: 19 }, // 6: NOTLAR (MUTFAK / ALERJEN)
     { width: 14 }, // 7: TELEFON
-    { width: 34 }, // 8: İLÇE / MAHALLE & AÇIK ADRES
-    { width: 12 }, // 9: SİPARİŞ NO
+    { width: 32 }, // 8: İLÇE / MAHALLE & AÇIK ADRES
+    { width: 20 }, // 9: KURYE NOTU
+    { width: 12 }, // 10: SİPARİŞ NO
   ]
 
   const thinBorder: Partial<ExcelJS.Borders> = {
@@ -284,18 +286,14 @@ export async function exportStyledDispatchExcel(
     const dietitianInfo = extractDietitianAndCalorieNote(order)
     const customInfo = extractCustomizationNote(order)
     const allergenNote = (order.order_note || '').trim() || '-'
-    const courierNote = (order.courier_note || '').trim()
+    const courierNote = (order.courier_note || '').trim() || '-'
 
     // Seçili gün için 1 günlük geçici adres varsa ana adres yerine onu bas
     const tempAddrForDay = String(order?.temp_address_changes?.[selectedDate] || '').trim()
     const regionLine = [order.district_name, order.neighborhood_name].filter(Boolean).join(' / ')
-    const baseAddressBlock = tempAddrForDay
+    const addressBlock = tempAddrForDay
       ? tempAddrForDay
       : [regionLine, order.full_address || ''].filter(Boolean).join('\n')
-
-    const addressBlock = courierNote
-      ? `${baseAddressBlock}\nKURYE NOTU: ${courierNote}`
-      : baseAddressBlock
 
     const pkgChanged = isRecentlyChanged(order, 'package', selectedDate)
     const calChanged = isRecentlyChanged(order, 'calorie', selectedDate)
@@ -316,17 +314,20 @@ export async function exportStyledDispatchExcel(
       toUpperTR(allergenNote),
       toUpperTR(order.customer_phone || '-'),
       toUpperTR(addressCellText),
+      toUpperTR(courierNote),
       toUpperTR(order.order_number || '-'),
     ])
 
     const lineEstimate = Math.max(
       2,
-      Math.ceil(addressBlock.length / 34) + (addrChanged ? 2 : 1) + (courierNote ? 1 : 0)
+      Math.ceil(addressBlock.length / 32) + (addrChanged ? 2 : 1),
+      Math.ceil(courierNote.length / 20)
     )
     row.height = Math.max(28, lineEstimate * 13)
 
     const isDouble = qty > 1
     const hasAllergen = allergenNote !== '-'
+    const hasCourierNote = courierNote !== '-'
 
     row.eachCell({ includeEmpty: true }, (cell, colNumber) => {
       let fgColor = 'FFFFFFFF'
@@ -345,14 +346,18 @@ export async function exportStyledDispatchExcel(
         fgColor = 'FFFDE047'
         fontColor = 'FF713F12'
         isBold = true
-      } else if ((colNumber === 1 && isDouble) || (colNumber === 6 && hasAllergen)) {
+      } else if (
+        (colNumber === 1 && isDouble) ||
+        (colNumber === 6 && hasAllergen) ||
+        (colNumber === 9 && hasCourierNote)
+      ) {
         isBold = true
       }
 
       cell.font = { name: 'Calibri', bold: isBold, size: 9, color: { argb: fontColor } }
       cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: fgColor } }
       cell.alignment = {
-        horizontal: colNumber === 1 || colNumber === 9 ? 'center' : 'left',
+        horizontal: colNumber === 1 || colNumber === 10 ? 'center' : 'left',
         vertical: 'middle',
         wrapText: true,
       }
