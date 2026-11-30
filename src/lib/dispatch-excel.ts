@@ -25,9 +25,14 @@ export function getShortPackageName(rawTitle: string): string {
 
 function is21DayDetoxPackage(order: any): boolean {
   const title = String(order?.package_title || '').toLocaleLowerCase('tr-TR')
-  const has21 = /(^|\s|\()21(\s|günlük|gunluk|$|\))/.test(title) || Number(order?.duration_days) === 21
+  const has21 = /(^|\s|\()21(\s\vert{}günlük\vert{}gunluk\vert{}$\vert{}\))/.test(title) || Number(order?.duration_days) === 21
   if (!has21) return false
-  return title.includes('detoks') || title.includes('diyet') || title.includes('21 günlük') || title.includes('21 gunluk')
+  return (
+    title.includes('detoks') ||
+    title.includes('diyet') ||
+    title.includes('21 günlük') ||
+    title.includes('21 gunluk')
+  )
 }
 
 /**
@@ -149,7 +154,7 @@ export async function exportStyledDispatchExcel(
     return
   }
 
-  // 1) Aynı gün birden fazla paketi olan üyeleri grupla (her üyenin paketleri kendi içinde sıralı)
+  // 1) Aynı gün birden fazla paketi olan üyeleri grupla
   const customerGroups = new Map<string, any[]>()
   dailyDispatchList.forEach((item) => {
     const key = getCustomerGroupKey(item.orders)
@@ -168,7 +173,7 @@ export async function exportStyledDispatchExcel(
     return items
   })
 
-  // 3) Grupları ilk paket adına ve üye adına göre sırala -> aynı paketler alt alta, çoklu paketli üyeler bir arada!
+  // 3) Grupları ilk paket adına ve üye adına göre sırala
   groupedEntries.sort((groupA, groupB) => {
     const pkgA = getShortPackageName(groupA[0]?.orders?.package_title || '')
     const pkgB = getShortPackageName(groupB[0]?.orders?.package_title || '')
@@ -212,7 +217,7 @@ export async function exportStyledDispatchExcel(
     'PAKET',
     'KALORİ / DİYETİSYEN',
     'ÖZELLEŞTİRME / ÖĞÜN',
-    'ALERJEN / MUTFAK NOTU',
+    'NOTLAR (MUTFAK / ALERJEN)',
     'TELEFON',
     'İLÇE / MAHALLE & AÇIK ADRES',
     'SİPARİŞ NO',
@@ -224,7 +229,7 @@ export async function exportStyledDispatchExcel(
     { width: 21 }, // 3: PAKET
     { width: 16 }, // 4: KALORİ / DİYETİSYEN
     { width: 19 }, // 5: ÖZELLEŞTİRME / ÖĞÜN
-    { width: 20 }, // 6: ALERJEN / MUTFAK NOTU
+    { width: 20 }, // 6: NOTLAR (MUTFAK / ALERJEN)
     { width: 14 }, // 7: TELEFON
     { width: 34 }, // 8: İLÇE / MAHALLE & AÇIK ADRES
     { width: 12 }, // 9: SİPARİŞ NO
@@ -250,7 +255,7 @@ export async function exportStyledDispatchExcel(
   ws.mergeCells(2, 1, 2, headers.length)
   const legendCell = ws.getCell('A2')
   legendCell.value = toUpperTR(
-    'RENK BİLGİLENDİRME: SARI HÜCRE = SON 48 SAATTE ADRES / PAKET / KALORİ DEĞİŞİKLİĞİ'
+    'RENK BİLGİLENDİRME: SARI HÜCRE = SON 48 SAATTE ADRES / PAKET / KALORİ DEĞİŞİKLİĞİ VEYA 1 GÜNLÜK GEÇİCİ ADRES'
   )
   legendCell.font = { name: 'Calibri', italic: true, size: 8, color: { argb: 'FF475569' } }
   legendCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF8FAFC' } }
@@ -279,13 +284,28 @@ export async function exportStyledDispatchExcel(
     const dietitianInfo = extractDietitianAndCalorieNote(order)
     const customInfo = extractCustomizationNote(order)
     const allergenNote = (order.order_note || '').trim() || '-'
+    const courierNote = (order.courier_note || '').trim()
 
+    // Seçili gün için 1 günlük geçici adres varsa ana adres yerine onu bas
+    const tempAddrForDay = String(order?.temp_address_changes?.[selectedDate] || '').trim()
     const regionLine = [order.district_name, order.neighborhood_name].filter(Boolean).join(' / ')
-    const addressBlock = [regionLine, order.full_address || ''].filter(Boolean).join('\n')
+    const baseAddressBlock = tempAddrForDay
+      ? tempAddrForDay
+      : [regionLine, order.full_address || ''].filter(Boolean).join('\n')
+
+    const addressBlock = courierNote
+      ? `${baseAddressBlock}\nKURYE NOTU: ${courierNote}`
+      : baseAddressBlock
 
     const pkgChanged = isRecentlyChanged(order, 'package', selectedDate)
     const calChanged = isRecentlyChanged(order, 'calorie', selectedDate)
-    const addrChanged = isRecentlyChanged(order, 'address', selectedDate)
+    const addrChanged = isRecentlyChanged(order, 'address', selectedDate) || Boolean(tempAddrForDay)
+
+    const addressCellText = tempAddrForDay
+      ? `[1 GÜNLÜK ADRES]\n${addressBlock}`
+      : addrChanged
+      ? `[ADRES DEĞİŞTİ]\n${addressBlock}`
+      : addressBlock
 
     const row = ws.addRow([
       toUpperTR(qty > 1 ? `${qty} PAKET\n(ÇİFT)` : '1 PAKET'),
@@ -295,13 +315,13 @@ export async function exportStyledDispatchExcel(
       toUpperTR(customInfo),
       toUpperTR(allergenNote),
       toUpperTR(order.customer_phone || '-'),
-      toUpperTR(addrChanged ? `[ADRES DEĞİŞTİ]\n${addressBlock}` : addressBlock),
+      toUpperTR(addressCellText),
       toUpperTR(order.order_number || '-'),
     ])
 
     const lineEstimate = Math.max(
       2,
-      Math.ceil(addressBlock.length / 34) + (addrChanged ? 2 : 1)
+      Math.ceil(addressBlock.length / 34) + (addrChanged ? 2 : 1) + (courierNote ? 1 : 0)
     )
     row.height = Math.max(28, lineEstimate * 13)
 
@@ -309,11 +329,10 @@ export async function exportStyledDispatchExcel(
     const hasAllergen = allergenNote !== '-'
 
     row.eachCell({ includeEmpty: true }, (cell, colNumber) => {
-      let fgColor = 'FFFFFFFF' // Değişiklik harici tüm hücreler beyaz
+      let fgColor = 'FFFFFFFF'
       let fontColor = 'FF0F172A'
       let isBold = colNumber === 2 || colNumber === 3
 
-      // Sadece değişiklik olan hücreler sarı
       if (colNumber === 3 && pkgChanged) {
         fgColor = 'FFFDE047'
         fontColor = 'FF713F12'

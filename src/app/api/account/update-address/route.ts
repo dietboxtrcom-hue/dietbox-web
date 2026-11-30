@@ -7,7 +7,15 @@ import { getAddressChangeEligibility, getIstanbulNow } from '@/lib/calendar-engi
 export async function POST(request: Request) {
   try {
     const body = await request.json()
-    const { orderId, districtName, neighborhoodId, neighborhoodName, fullAddress } = body
+    const {
+      orderId,
+      districtName,
+      neighborhoodId,
+      neighborhoodName,
+      fullAddress,
+      changeMode = 'permanent', // 'permanent' | 'single_day'
+      targetDate,
+    } = body
 
     if (!orderId || !districtName || !neighborhoodName || !String(fullAddress || '').trim()) {
       return NextResponse.json(
@@ -20,7 +28,9 @@ export async function POST(request: Request) {
 
     const { data: order, error: ordErr } = await supabase
       .from('orders')
-      .select('id, status, changed_fields, order_deliveries(id, delivery_date, status)')
+      .select(
+        'id, status, changed_fields, temp_address_changes, order_deliveries(id, delivery_date, status)'
+      )
       .eq('id', orderId)
       .single()
 
@@ -31,7 +41,6 @@ export async function POST(request: Request) {
     const { istanbulDayStart } = getIstanbulNow()
     const todayStr = format(istanbulDayStart, 'yyyy-MM-dd')
 
-    // Bir sonraki planlanmış (scheduled) teslimat gününü bul
     const upcomingDeliveries = (order.order_deliveries || [])
       .filter((d: any) => d.status === 'scheduled' && d.delivery_date > todayStr)
       .sort((a: any, b: any) => a.delivery_date.localeCompare(b.delivery_date))
@@ -43,16 +52,67 @@ export async function POST(request: Request) {
       )
     }
 
+    const nextChanged = {
+      ...(order.changed_fields || {}),
+      address: todayStr,
+    }
+
+    // 1 GÜNLÜK GEÇİCİ ADRES DEĞİŞİKLİĞİ
+    if (changeMode === 'single_day') {
+      if (!targetDate) {
+        return NextResponse.json(
+          { error: '1 günlük adres değişikliği için teslimat tarihi seçmelisiniz.' },
+          { status: 400 }
+        )
+      }
+
+      const matchedDelivery = upcomingDeliveries.find((d: any) => d.delivery_date === targetDate)
+      if (!matchedDelivery) {
+        return NextResponse.json(
+          { error: 'Seçilen tarih bu siparişin aktif gelecek teslimat günleri arasında değil.' },
+          { status: 400 }
+        )
+      }
+
+      const eligibility = getAddressChangeEligibility(targetDate)
+      if (!eligibility.canChange) {
+        return NextResponse.json({ error: eligibility.reason }, { status: 400 })
+      }
+
+      const formattedTempAddress = `${String(districtName).trim()} / ${String(
+        neighborhoodName
+      ).trim()} — ${String(fullAddress).trim()}`
+
+      const nextTemp = {
+        ...(order.temp_address_changes || {}),
+        [targetDate]: formattedTempAddress,
+      }
+
+      const { error: updErr } = await supabase
+        .from('orders')
+        .update({
+          temp_address_changes: nextTemp,
+          changed_fields: nextChanged,
+        })
+        .eq('id', orderId)
+
+      if (updErr) {
+        return NextResponse.json({ error: updErr.message }, { status: 500 })
+      }
+
+      return NextResponse.json({
+        success: true,
+        changeMode: 'single_day',
+        nextDeliveryDate: targetDate,
+      })
+    }
+
+    // KALICI ADRES DEĞİŞİKLİĞİ (KALAN TÜM GÜNLER)
     const nextDeliveryDate = upcomingDeliveries[0].delivery_date
     const eligibility = getAddressChangeEligibility(nextDeliveryDate)
 
     if (!eligibility.canChange) {
       return NextResponse.json({ error: eligibility.reason }, { status: 400 })
-    }
-
-    const nextChanged = {
-      ...(order.changed_fields || {}),
-      address: todayStr,
     }
 
     const { error: updErr } = await supabase
@@ -72,6 +132,7 @@ export async function POST(request: Request) {
 
     return NextResponse.json({
       success: true,
+      changeMode: 'permanent',
       nextDeliveryDate,
     })
   } catch (err: any) {

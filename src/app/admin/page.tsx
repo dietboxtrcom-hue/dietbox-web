@@ -93,6 +93,15 @@ function slugifyTR(text: string) {
     .replace(/^-+|-+$/g, '')
 }
 
+function formatDateTR(dateStr?: string | null): string {
+  if (!dateStr) return '-'
+  try {
+    return format(parseISO(String(dateStr).slice(0, 10)), 'dd.MM.yyyy')
+  } catch {
+    return String(dateStr)
+  }
+}
+
 export default function AdminDashboardPage() {
   // Admin Güvenlik & Oturum State'i
   const [adminUser, setAdminUser] = useState<any | null>(null)
@@ -768,7 +777,7 @@ export default function AdminDashboardPage() {
 
                 <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm">
                   <span className="text-xs font-bold text-slate-400 uppercase">
-                    Seçili Gün ({selectedDate}) Sevkiyat
+                    Seçili Gün ({formatDateTR(selectedDate)}) Sevkiyat
                   </span>
                   <p className="text-2xl font-extrabold text-emerald-600 mt-1">
                     {stats.todayPackages} Paket
@@ -1229,7 +1238,7 @@ export default function AdminDashboardPage() {
                               {order.district_name} / {order.neighborhood_name}
                             </strong>{' '}
                             • Bitiş:{' '}
-                            <strong className="text-emerald-700">{order.estimated_end_date}</strong>
+                            <strong className="text-emerald-700">{formatDateTR(order.estimated_end_date)}</strong>
                           </p>
                         </div>
                         <div className="flex flex-wrap items-center gap-2">
@@ -1274,7 +1283,7 @@ export default function AdminDashboardPage() {
                                 }`}
                               >
                                 <div>
-                                  <span className="font-bold block">{del.delivery_date}</span>
+                                  <span className="font-bold block">{formatDateTR(del.delivery_date)}</span>
                                   <span className="text-[11px] opacity-80">
                                     {del.package_quantity} Paket • {del.status}
                                   </span>
@@ -1402,7 +1411,7 @@ export default function AdminDashboardPage() {
                           <span>
                             {m.full_name} — {m.phone} ({m.email})
                           </span>
-                          <span className="text-slate-400">{m.created_at?.slice(0, 10)}</span>
+                          <span className="text-slate-400">{formatDateTR(m.created_at)}</span>
                         </div>
                         <p className="text-slate-600">{m.message}</p>
                       </div>
@@ -2546,7 +2555,7 @@ export default function AdminDashboardPage() {
                   {calendarBlocks.map((b) => (
                     <div key={b.id} className="py-3 flex items-center justify-between">
                       <div>
-                        <strong className="text-sm block">{b.blocked_date}</strong>
+                        <strong className="text-sm block">{formatDateTR(b.blocked_date)}</strong>
                         <span className="text-xs text-slate-500">{b.reason}</span>
                       </div>
                       <button
@@ -4014,7 +4023,7 @@ export default function AdminDashboardPage() {
                           {o.order_number} — {o.package_title} ({o.duration_days} Gün)
                         </strong>
                         <span className="block text-slate-500">
-                          Başlangıç: {o.start_date} • Bitiş: {o.estimated_end_date} • Durum:{' '}
+                          Başlangıç: {formatDateTR(o.start_date)} • Bitiş: {formatDateTR(o.estimated_end_date)} • Durum:{' '}
                           {o.status}
                         </span>
                       </div>

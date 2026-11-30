@@ -86,8 +86,10 @@ export default function CustomerAccountPage() {
   const [loadingOrders, setLoadingOrders] = useState(false)
   const [freezingId, setFreezingId] = useState<string | null>(null)
 
-  // Sipariş Adres Değişikliği Modal State'i
+  // Sipariş Adres Değişikliği Modal State'i (Kalıcı + 1 Günlük Tarihli)
   const [addressModalOrder, setAddressModalOrder] = useState<any | null>(null)
+  const [addrChangeMode, setAddrChangeMode] = useState<'single_day' | 'permanent'>('single_day')
+  const [addrTargetDate, setAddrTargetDate] = useState<string>('')
   const [addrDistrictId, setAddrDistrictId] = useState<string>('')
   const [addrNeighborhoodId, setAddrNeighborhoodId] = useState<string>('')
   const [addrFullText, setAddrFullText] = useState<string>('')
@@ -357,10 +359,12 @@ export default function CustomerAccountPage() {
     }
   }
 
-  const openAddressModal = (order: any, nextDeliveryDate: string) => {
-    const check = getAddressChangeEligibility(nextDeliveryDate)
-    if (!check.canChange) {
-      alert(check.reason)
+  const today = startOfDay(new Date())
+  const todayIstanbulStr = format(getIstanbulNow().istanbulDayStart, 'yyyy-MM-dd')
+
+  const openAddressModal = (order: any, eligibleDates: string[], defaultMode: 'single_day' | 'permanent' = 'single_day') => {
+    if (eligibleDates.length === 0) {
+      alert('Bu siparişte saat kuralına uygun adres değişikliği yapılabilecek açık teslimat günü bulunmuyor.')
       return
     }
 
@@ -377,8 +381,10 @@ export default function CustomerAccountPage() {
 
     setAddrDistrictId(dMatch ? String(dMatch.id) : districts[0] ? String(districts[0].id) : '')
     setAddrNeighborhoodId(nMatch ? String(nMatch.id) : '')
-    setAddrFullText(order.full_address || '')
-    setAddressModalOrder({ ...order, _nextDeliveryDate: nextDeliveryDate })
+    setAddrFullText(defaultMode === 'permanent' ? order.full_address || '' : '')
+    setAddrChangeMode(defaultMode)
+    setAddrTargetDate(eligibleDates[0])
+    setAddressModalOrder({ ...order, _eligibleDates: eligibleDates })
   }
 
   const handleSaveOrderAddress = async (e: React.FormEvent) => {
@@ -393,6 +399,11 @@ export default function CustomerAccountPage() {
       return
     }
 
+    if (addrChangeMode === 'single_day' && !addrTargetDate) {
+      alert('Lütfen 1 günlük adres değişikliği için tarih seçin.')
+      return
+    }
+
     setSavingAddress(true)
     try {
       const res = await fetch('/api/account/update-address', {
@@ -404,6 +415,8 @@ export default function CustomerAccountPage() {
           neighborhoodId: nObj.id,
           neighborhoodName: nObj.name,
           fullAddress: addrFullText.trim(),
+          changeMode: addrChangeMode,
+          targetDate: addrChangeMode === 'single_day' ? addrTargetDate : undefined,
         }),
       })
       const data = await res.json()
@@ -411,11 +424,19 @@ export default function CustomerAccountPage() {
         alert(data.error || 'Adres güncellenemedi.')
         return
       }
-      alert(
-        `Teslimat adresiniz güncellendi! ${formatDateTR(
-          data.nextDeliveryDate
-        )} tarihli teslimattan itibaren yeni adresinize gönderim yapılacaktır.`
-      )
+      if (addrChangeMode === 'single_day') {
+        alert(
+          `${formatDateTR(
+            data.nextDeliveryDate
+          )} tarihli teslimatınız için 1 günlük özel adresiniz kaydedildi! Diğer günler mevcut adresinizden devam edecektir.`
+        )
+      } else {
+        alert(
+          `Teslimat adresiniz kalıcı olarak güncellendi! ${formatDateTR(
+            data.nextDeliveryDate
+          )} tarihli teslimattan itibaren yeni adresinize gönderim yapılacaktır.`
+        )
+      }
       setAddressModalOrder(null)
       if (guestSearch) {
         fetchOrdersFromApi({ searchQuery: guestSearch })
@@ -426,9 +447,6 @@ export default function CustomerAccountPage() {
       setSavingAddress(false)
     }
   }
-
-  const today = startOfDay(new Date())
-  const todayIstanbulStr = format(getIstanbulNow().istanbulDayStart, 'yyyy-MM-dd')
 
   return (
     <div className="min-h-screen bg-[#f8faf9] flex flex-col justify-between">
@@ -944,10 +962,10 @@ export default function CustomerAccountPage() {
               <div className="bg-amber-50/80 border border-amber-200 rounded-2xl px-4 py-3 text-xs text-amber-950 flex items-start gap-2.5">
                 <MapPin className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
                 <span>
-                  <strong>Adres Değişikliği Kuralı:</strong> Normal günler için{' '}
+                  <strong>Adres Değişikliği (1 Günlük veya Kalıcı):</strong> Normal günler için{' '}
                   <strong>1 gün önce 14:00</strong>, Pazar teslimatı için{' '}
                   <strong>Cuma 14:00</strong>, Pazartesi teslimatı için{' '}
-                  <strong>Cumartesi 12:00</strong>&apos;ye kadar adresinizi güncelleyebilirsiniz.
+                  <strong>Cumartesi 12:00</strong>&apos;ye kadar değiştirebilirsiniz.
                 </span>
               </div>
             </div>
@@ -970,13 +988,17 @@ export default function CustomerAccountPage() {
                 const deliveries = [...(order.order_deliveries || [])].sort((a, b) =>
                   a.delivery_date.localeCompare(b.delivery_date)
                 )
-                const nextScheduled = deliveries.find(
-                  (d) => d.status === 'scheduled' && d.delivery_date > todayIstanbulStr
-                )
-                const addrEligibility = nextScheduled
-                  ? getAddressChangeEligibility(nextScheduled.delivery_date)
-                  : null
+                const eligibleAddressDates = deliveries
+                  .filter(
+                    (d) =>
+                      d.status === 'scheduled' &&
+                      d.delivery_date > todayIstanbulStr &&
+                      getAddressChangeEligibility(d.delivery_date).canChange
+                  )
+                  .map((d) => d.delivery_date)
+
                 const balanceDue = Math.max(0, Number(order.balance_due || 0))
+                const tempAddresses: Record<string, string> = order.temp_address_changes || {}
 
                 return (
                   <div
@@ -1020,22 +1042,35 @@ export default function CustomerAccountPage() {
                           </strong>
                         </div>
 
-                        {nextScheduled && addrEligibility && (
-                          <button
-                            type="button"
-                            onClick={() => openAddressModal(order, nextScheduled.delivery_date)}
-                            title={addrEligibility.reason}
-                            className={`text-xs font-bold px-3.5 py-2 rounded-xl inline-flex items-center gap-1.5 cursor-pointer transition ${
-                              addrEligibility.canChange
-                                ? 'bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300'
-                                : 'bg-slate-100 text-slate-500 border border-slate-200'
-                            }`}
-                          >
-                            <Edit3 className="w-3.5 h-3.5" />
-                            {addrEligibility.canChange
-                              ? 'Teslimat Adresini Değiştir'
-                              : 'Adres Değişikliği Süresi Doldu'}
-                          </button>
+                        {deliveries.some(
+                          (d) => d.status === 'scheduled' && d.delivery_date > todayIstanbulStr
+                        ) && (
+                          <div className="flex flex-wrap gap-2">
+                            <button
+                              type="button"
+                              onClick={() => openAddressModal(order, eligibleAddressDates, 'single_day')}
+                              className={`text-xs font-bold px-3.5 py-2 rounded-xl inline-flex items-center gap-1.5 cursor-pointer transition ${
+                                eligibleAddressDates.length > 0
+                                  ? 'bg-indigo-50 hover:bg-indigo-100 text-indigo-900 border border-indigo-300'
+                                  : 'bg-slate-100 text-slate-500 border border-slate-200'
+                              }`}
+                            >
+                              <MapPin className="w-3.5 h-3.5" />
+                              1 Günlük Adres Değiştir
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => openAddressModal(order, eligibleAddressDates, 'permanent')}
+                              className={`text-xs font-bold px-3.5 py-2 rounded-xl inline-flex items-center gap-1.5 cursor-pointer transition ${
+                                eligibleAddressDates.length > 0
+                                  ? 'bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300'
+                                  : 'bg-slate-100 text-slate-500 border border-slate-200'
+                              }`}
+                            >
+                              <Edit3 className="w-3.5 h-3.5" />
+                              Kalıcı Adres Değiştir
+                            </button>
+                          </div>
                         )}
                       </div>
                     </div>
@@ -1061,6 +1096,7 @@ export default function CustomerAccountPage() {
                           isScheduled &&
                           !freezeCheck.canFreeze &&
                           isAfter(parseISO(del.delivery_date), today)
+                        const dayTempAddress = tempAddresses[del.delivery_date]
 
                         return (
                           <div
@@ -1070,6 +1106,8 @@ export default function CustomerAccountPage() {
                                 ? 'bg-blue-50 border-blue-200 text-blue-800'
                                 : del.status === 'delivered'
                                 ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                                : dayTempAddress
+                                ? 'bg-indigo-50/70 border-indigo-300 text-indigo-950'
                                 : isFutureButLocked
                                 ? 'bg-amber-50/70 border-amber-200 text-amber-900'
                                 : 'bg-white border-slate-200'
@@ -1082,6 +1120,14 @@ export default function CustomerAccountPage() {
                               <span className="text-[11px] opacity-80">
                                 {del.package_quantity} Paket
                               </span>
+                              {dayTempAddress && (
+                                <span
+                                  title={dayTempAddress}
+                                  className="mt-1 block bg-indigo-600 text-white text-[9px] font-bold px-1.5 py-0.5 rounded line-clamp-2"
+                                >
+                                  1 Günlük Adres: {dayTempAddress}
+                                </span>
+                              )}
                             </div>
 
                             {del.status === 'frozen' && (
@@ -1132,7 +1178,7 @@ export default function CustomerAccountPage() {
         )}
       </main>
 
-      {/* SİPARİŞ ADRES DEĞİŞİKLİĞİ MODALI */}
+      {/* SİPARİŞ ADRES DEĞİŞİKLİĞİ MODALI (1 GÜNLÜK TARİHLİ VEYA KALICI) */}
       {addressModalOrder && (
         <div className="fixed inset-0 bg-slate-950/70 z-50 flex items-center justify-center p-4">
           <form
@@ -1145,8 +1191,7 @@ export default function CustomerAccountPage() {
                   Teslimat Adresini Değiştir
                 </h3>
                 <p className="text-xs text-slate-500">
-                  Sipariş: <strong>{addressModalOrder.order_number}</strong> • Geçerlilik:{' '}
-                  <strong>{formatDateTR(addressModalOrder._nextDeliveryDate)}</strong> ve sonrası
+                  Sipariş: <strong>{addressModalOrder.order_number}</strong>
                 </p>
               </div>
               <button
@@ -1157,6 +1202,59 @@ export default function CustomerAccountPage() {
                 <X className="w-5 h-5" />
               </button>
             </div>
+
+            {/* DEĞİŞİKLİK TÜRÜ SEÇİMİ */}
+            <div className="grid grid-cols-2 gap-2 bg-slate-100 p-1 rounded-2xl">
+              <button
+                type="button"
+                onClick={() => setAddrChangeMode('single_day')}
+                className={`py-2.5 px-3 rounded-xl text-xs font-extrabold transition cursor-pointer ${
+                  addrChangeMode === 'single_day'
+                    ? 'bg-indigo-600 text-white shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                Sadece 1 Gün (Tarih Seç)
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setAddrChangeMode('permanent')
+                  if (!addrFullText) setAddrFullText(addressModalOrder.full_address || '')
+                }}
+                className={`py-2.5 px-3 rounded-xl text-xs font-extrabold transition cursor-pointer ${
+                  addrChangeMode === 'permanent'
+                    ? 'bg-[#0d1f18] text-white shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                Kalan Tüm Günler (Kalıcı)
+              </button>
+            </div>
+
+            {/* 1 GÜNLÜK SEÇİLDİYSE GEÇERLİ TARİH SEÇİMİ */}
+            {addrChangeMode === 'single_day' && (
+              <div className="bg-indigo-50/70 border border-indigo-200 rounded-xl p-3 space-y-1.5">
+                <label className="block text-xs font-bold text-indigo-950">
+                  Hangi Teslimat Günü İçin Değiştirmek İstiyorsunuz? *
+                </label>
+                <select
+                  required
+                  value={addrTargetDate}
+                  onChange={(e) => setAddrTargetDate(e.target.value)}
+                  className="w-full border border-indigo-300 bg-white rounded-xl px-3 py-2 text-xs font-bold text-slate-900"
+                >
+                  {(addressModalOrder._eligibleDates || []).map((dStr: string) => (
+                    <option key={dStr} value={dStr}>
+                      {formatDateTR(dStr)}
+                    </option>
+                  ))}
+                </select>
+                <p className="text-[11px] text-indigo-800">
+                  Sadece saat kuralı açık olan gelecek teslimat günleriniz listelenir.
+                </p>
+              </div>
+            )}
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
@@ -1204,7 +1302,9 @@ export default function CustomerAccountPage() {
 
             <div>
               <label className="block text-xs font-bold text-slate-700 mb-1">
-                Yeni Açık Adres *
+                {addrChangeMode === 'single_day'
+                  ? 'O Gün İçin Açık Adres *'
+                  : 'Yeni Kalıcı Açık Adres *'}
               </label>
               <textarea
                 rows={3}
@@ -1230,7 +1330,11 @@ export default function CustomerAccountPage() {
                 className="bg-[#51a885] hover:bg-[#3f8d6d] disabled:opacity-50 text-white font-bold px-5 py-2.5 rounded-xl text-xs inline-flex items-center gap-1.5 cursor-pointer transition"
               >
                 <Save className="w-4 h-4" />
-                {savingAddress ? 'Güncelleniyor...' : 'Yeni Adresi Kaydet'}
+                {savingAddress
+                  ? 'Güncelleniyor...'
+                  : addrChangeMode === 'single_day'
+                  ? '1 Günlük Adresi Kaydet'
+                  : 'Kalıcı Adresi Kaydet'}
               </button>
             </div>
           </form>
