@@ -77,6 +77,13 @@ export default async function PackageDetailPage({ params }: PageProps) {
 
   const pkg = pkgRes.data
 
+  // Sadece tüm paketlere açık veya bu pakete özel tanımlı ek ürünleri göster
+  const filteredAddons = (addonsRes.data || []).filter((addon: any) => {
+    const targets = addon.target_package_ids
+    if (!Array.isArray(targets) || targets.length === 0) return true
+    return targets.map(String).includes(String(pkg.id))
+  })
+
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900">
       <SiteHeader menus={menuRes.data || []} generalSettings={setRes.data?.value || {}} />
@@ -165,7 +172,7 @@ export default async function PackageDetailPage({ params }: PageProps) {
                   cities={citiesRes.data || []}
                   districts={districtsRes.data || []}
                   neighborhoods={neighborhoodsRes.data || []}
-                  addons={addonsRes.data || []}
+                  addons={filteredAddons}
                 />
               </Suspense>
             </div>

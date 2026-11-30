@@ -351,7 +351,7 @@ export async function POST(request: Request) {
 
     // 4. EK ÜRÜNLER (ADD-ONS) YÖNETİMİ
     if (action === 'save_addon_product') {
-      const { id, title, description, price, is_active = true } = payload
+      const { id, title, description, price, is_active = true, target_package_ids = [] } = payload
       if (!title || price === undefined) {
         return NextResponse.json({ error: 'Ürün adı ve fiyat zorunludur.' }, { status: 400 })
       }
@@ -360,6 +360,9 @@ export async function POST(request: Request) {
         description: String(description || '').trim(),
         price: Number(price) || 0,
         is_active: Boolean(is_active),
+        target_package_ids: Array.isArray(target_package_ids)
+          ? target_package_ids.map((x: any) => String(x))
+          : [],
       }
       const { error } = id
         ? await supabase.from('addon_products').update(row).eq('id', id)
