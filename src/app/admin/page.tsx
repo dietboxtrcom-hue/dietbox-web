@@ -14,6 +14,9 @@ import TrackingManager from '@/components/admin/TrackingManager'
 import BlogManager from '@/components/admin/BlogManager'
 import MemberTrackingBoard from '@/components/admin/MemberTrackingBoard'
 import ManualOrderModal from '@/components/admin/ManualOrderModal'
+import OrderDetailModal from '@/components/admin/OrderDetailModal'
+import PopupManager from '@/components/admin/PopupManager'
+import AddonsManager from '@/components/admin/AddonsManager'
 import {
   LayoutDashboard,
   Truck,
@@ -51,6 +54,8 @@ import {
   BookOpen,
   ClipboardList,
   MessageSquarePlus,
+  Megaphone,
+  PlusCircle,
 } from 'lucide-react'
 
 type AdminSection =
@@ -59,7 +64,9 @@ type AdminSection =
   | 'faqs'
   | 'dispatch'
   | 'products'
+  | 'addons'
   | 'sliders'
+  | 'popups'
   | 'suppliers'
   | 'orders'
   | 'customers'
@@ -98,6 +105,7 @@ export default function AdminDashboardPage() {
   const [loading, setLoading] = useState(true)
   const [selectedDate, setSelectedDate] = useState<string>('')
   const [manualOrderOpen, setManualOrderOpen] = useState(false)
+  const [detailOrder, setDetailOrder] = useState<any | null>(null)
 
   // Veritabanı State'leri
   const [packages, setPackages] = useState<any[]>([])
@@ -140,6 +148,8 @@ export default function AdminDashboardPage() {
     paytr_active: true,
     bank_transfer_active: true,
   })
+
+  const [orderNumberPrefix, setOrderNumberPrefix] = useState<string>('DB-')
 
   // Modallar ve Form State'leri
   const [editingPkg, setEditingPkg] = useState<any | null>(null)
@@ -235,6 +245,7 @@ export default function AdminDashboardPage() {
       msgRes,
       genSetRes,
       posSetRes,
+      ordPrefixRes,
       profRes,
       logRes,
     ] = await Promise.all([
@@ -253,6 +264,7 @@ export default function AdminDashboardPage() {
       supabase.from('contact_messages').select('*').order('created_at', { ascending: false }),
       supabase.from('system_settings').select('value').eq('key', 'general_settings').single(),
       supabase.from('system_settings').select('value').eq('key', 'pos_config').single(),
+      supabase.from('system_settings').select('value').eq('key', 'order_number_config').single(),
       supabase.from('profiles').select('*').order('created_at', { ascending: false }),
       supabase.from('activity_logs').select('*').order('created_at', { ascending: false }).limit(500),
     ])
@@ -282,6 +294,7 @@ export default function AdminDashboardPage() {
 
     if (genSetRes.data?.value) setGeneralSettings(genSetRes.data.value)
     if (posSetRes.data?.value) setPosConfig(posSetRes.data.value)
+    if (ordPrefixRes.data?.value?.prefix) setOrderNumberPrefix(ordPrefixRes.data.value.prefix)
 
     setLoading(false)
   }
@@ -500,25 +513,28 @@ export default function AdminDashboardPage() {
     }
   }
 
+  // Kübra Hanım'ın istediği yeni sol menü sıralaması
   const navItems: { id: AdminSection; label: string; icon: any; badge?: number }[] = [
     { id: 'dashboard', label: 'Gösterge Paneli', icon: LayoutDashboard },
-    { id: 'member_board', label: 'Üye Takip Panosu', icon: ClipboardList, badge: stats.activeOrdersCount },
     { id: 'dispatch', label: 'Günlük Sevkiyat & Excel', icon: Truck, badge: dailyDispatchList.length },
-    { id: 'products', label: 'Ürünler & Paket Fiyatları', icon: Package, badge: packages.length },
-    { id: 'sliders', label: 'Anasayfa Slider (Resim/Video)', icon: Images, badge: sliders.length },
-    { id: 'suppliers', label: 'Tedarikçilerimiz (Logolar)', icon: Award },
+    { id: 'member_board', label: 'Üye Takip Panosu', icon: ClipboardList, badge: stats.activeOrdersCount },
     { id: 'orders', label: 'Siparişler & Dondurma', icon: ShoppingBag, badge: orders.length },
+    { id: 'calendar', label: 'Tatil & Kota Kapatma', icon: CalendarOff },
+    { id: 'locations', label: 'İl / İlçe / Mahalle Lojistik', icon: MapPin, badge: neighborhoods.length },
+    { id: 'products', label: 'Ürünler & Paket Fiyatları', icon: Package, badge: packages.length },
+    { id: 'addons', label: 'Ek Ürünler (Add-ons)', icon: PlusCircle },
     { id: 'customers', label: 'Müşteriler & Mesajlar', icon: Users, badge: stats.customers.length },
     { id: 'logs', label: 'Aktivite & Gezinme Logları', icon: Activity, badge: activityLogs.length },
-    { id: 'locations', label: 'İl / İlçe / Mahalle Lojistik', icon: MapPin, badge: neighborhoods.length },
-    { id: 'blog', label: 'Blog & Kategoriler', icon: BookOpen },
-    { id: 'corporate', label: 'Kurumsal Sayfalar', icon: FileText, badge: corporatePages.length },
+    { id: 'sliders', label: 'Anasayfa Slider (Resim/Video)', icon: Images, badge: sliders.length },
+    { id: 'popups', label: 'Popup Duyuru Yönetimi', icon: Megaphone },
+    { id: 'suppliers', label: 'Tedarikçilerimiz (Logolar)', icon: Award },
     { id: 'faqs', label: 'Sıkça Sorulanlar (SSS)', icon: HelpCircle, badge: faqs.length },
+    { id: 'blog', label: 'Blog & Kategoriler', icon: BookOpen },
     { id: 'menus', label: 'Menü Yöneticisi', icon: MenuIcon, badge: navMenus.length },
-    { id: 'calendar', label: 'Tatil & Kota Kapatma', icon: CalendarOff },
+    { id: 'corporate', label: 'Kurumsal Sayfalar', icon: FileText, badge: corporatePages.length },
     { id: 'admins', label: 'Yetkili Kullanıcılar', icon: ShieldAlert, badge: adminUsersList.length },
-    { id: 'tracking', label: 'SEO, Analitik & Piksel (Site Kit)', icon: BarChart3 },
     { id: 'settings', label: 'Genel Ayarlar & WhatsApp', icon: Settings },
+    { id: 'tracking', label: 'SEO, Analitik & Piksel (Site Kit)', icon: BarChart3 },
   ]
 
   const filteredDistrictsByCity = useMemo(
@@ -797,7 +813,7 @@ export default function AdminDashboardPage() {
                   </button>
                 </div>
                 <div className="divide-y divide-slate-100 text-xs">
-                  {orders.map((o) => (
+                  {orders.slice(0, 15).map((o) => (
                     <div key={o.id} className="py-3 flex flex-wrap items-center justify-between gap-2">
                       <div>
                         <span className="font-extrabold text-slate-900">
@@ -823,6 +839,7 @@ export default function AdminDashboardPage() {
             <MemberTrackingBoard
               orders={orders}
               deliveries={deliveries}
+              packages={packages}
               onOpenManualOrder={() => setManualOrderOpen(true)}
               onRefresh={fetchAllData}
             />
@@ -1035,6 +1052,9 @@ export default function AdminDashboardPage() {
             </div>
           )}
 
+          {/* 3.5 EK ÜRÜNLER (ADD-ONS) YÖNETİMİ */}
+          {activeSection === 'addons' && <AddonsManager />}
+
           {/* 4. ANASAYFA SLIDER YÖNETİCİSİ */}
           {activeSection === 'sliders' && (
             <div className="space-y-6">
@@ -1134,6 +1154,9 @@ export default function AdminDashboardPage() {
             </div>
           )}
 
+          {/* 4.2 POPUP DUYURU YÖNETİMİ */}
+          {activeSection === 'popups' && <PopupManager />}
+
           {/* 4.5 TEDARİKÇİLERİMİZ (GERÇEK LOGOLAR & FOOTER KAYAN BAR) */}
           {activeSection === 'suppliers' && (
             <div className="space-y-6">
@@ -1188,12 +1211,17 @@ export default function AdminDashboardPage() {
                     >
                       <div className="flex flex-wrap items-center justify-between gap-4">
                         <div>
-                          <div className="flex items-center gap-2">
+                          <div className="flex flex-wrap items-center gap-2">
                             <span className="text-xs font-extrabold bg-slate-900 text-white px-2.5 py-0.5 rounded">
                               {order.order_number}
                             </span>
                             <span className="font-bold text-slate-900">{order.customer_name}</span>
                             <span className="text-xs text-slate-500">({order.customer_phone})</span>
+                            {Number(order.balance_due || 0) > 0 && (
+                              <span className="bg-red-100 text-red-700 text-[10px] font-extrabold px-2 py-0.5 rounded-full">
+                                Bakiye: {formatTRY(order.balance_due)}
+                              </span>
+                            )}
                           </div>
                           <p className="text-xs text-slate-600 mt-1">
                             {order.package_title} ({order.duration_days} Gün) •{' '}
@@ -1204,16 +1232,24 @@ export default function AdminDashboardPage() {
                             <strong className="text-emerald-700">{order.estimated_end_date}</strong>
                           </p>
                         </div>
-                        <div className="flex items-center gap-3">
-                          <span className="text-base font-extrabold text-emerald-700">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="text-base font-extrabold text-emerald-700 mr-1">
                             {formatTRY(order.grand_total)}
                           </span>
+                          <button
+                            type="button"
+                            onClick={() => setDetailOrder(order)}
+                            className="bg-slate-900 hover:bg-emerald-600 text-white text-xs font-bold px-3.5 py-2 rounded-xl inline-flex items-center gap-1.5 cursor-pointer transition"
+                          >
+                            <Eye className="w-3.5 h-3.5" />
+                            Detay &amp; Notlar
+                          </button>
                           <button
                             onClick={() => setExpandedOrderId(isExpanded ? null : order.id)}
                             className="bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold px-3.5 py-2 rounded-xl flex items-center gap-1.5 cursor-pointer"
                           >
                             <Snowflake className="w-3.5 h-3.5 text-blue-600" />
-                            {isExpanded ? 'Takvimi Gizle' : 'Takvimi Aç / Gün Dondur'}
+                            {isExpanded ? 'Takvimi Gizle' : 'Takvim / Dondur'}
                           </button>
                         </div>
                       </div>
@@ -2654,7 +2690,7 @@ export default function AdminDashboardPage() {
           {/* 13.5 SEO, ANALİTİK & PİKSEL (SİTE KİT) */}
           {activeSection === 'tracking' && <TrackingManager />}
 
-          {/* 14. GENEL AYARLAR, WHATSAPP, SOSYAL MEDYA VE GOOGLE YORUMLARI */}
+          {/* 14. GENEL AYARLAR, WHATSAPP, SİPARİŞ NO ÖN EKİ, SOSYAL MEDYA VE GOOGLE YORUMLARI */}
           {activeSection === 'settings' && (
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
               <form
@@ -2791,158 +2827,199 @@ export default function AdminDashboardPage() {
                 </button>
               </form>
 
-              <div className="lg:col-span-5 bg-white rounded-2xl p-6 border border-slate-200 shadow-sm space-y-5 h-fit">
-                <h3 className="text-base font-extrabold text-slate-900">
-                  Ödeme Yöntemleri (PayTR &amp; Havale)
-                </h3>
-
-                <div className="space-y-2.5">
-                  {[
-                    { key: 'paytr_active', label: 'PayTR Sanal POS (Kredi / Banka Kartı)' },
-                    { key: 'bank_transfer_active', label: 'Banka Havalesi / EFT' },
-                    { key: 'ziraat_active', label: 'Ziraat Bankası Sanal POS (Yakında)' },
-                  ].map((item) => (
-                    <label
-                      key={item.key}
-                      className="flex items-center justify-between p-3 rounded-xl border border-slate-200 cursor-pointer"
-                    >
-                      <span className="text-xs font-bold text-slate-800">{item.label}</span>
-                      <input
-                        type="checkbox"
-                        checked={Boolean(posConfig[item.key])}
-                        onChange={(e) =>
-                          setPosConfig({ ...posConfig, [item.key]: e.target.checked })
-                        }
-                        className="w-5 h-5 accent-emerald-600"
-                      />
-                    </label>
-                  ))}
-                </div>
-
-                {/* HAVALE / EFT BANKA HESAPLARI */}
-                <div className="pt-3 border-t border-slate-100 space-y-3">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-extrabold text-slate-800">
-                      Havale / EFT Banka Hesapları
-                    </span>
+              <div className="lg:col-span-5 space-y-6">
+                {/* SİPARİŞ NUMARASI FORMATI */}
+                <div className="bg-white rounded-2xl p-6 border border-slate-200 shadow-sm space-y-3">
+                  <h3 className="text-base font-extrabold text-slate-900">
+                    Ardışık Sipariş Numarası Ön Eki
+                  </h3>
+                  <p className="text-xs text-slate-500">
+                    Yeni siparişler 10001&apos;den başlayarak sıralı üretilir (Örn: {orderNumberPrefix}10001).
+                  </p>
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="text"
+                      value={orderNumberPrefix}
+                      onChange={(e) => setOrderNumberPrefix(e.target.value)}
+                      placeholder="DB-"
+                      className="flex-1 border border-slate-300 rounded-xl px-3.5 py-2 text-sm font-extrabold"
+                    />
                     <button
                       type="button"
-                      onClick={() => {
-                        const list = Array.isArray(posConfig.bank_accounts)
-                          ? posConfig.bank_accounts
-                          : []
-                        setPosConfig({
-                          ...posConfig,
-                          bank_accounts: [
-                            ...list,
-                            {
-                              id: `bank-${Date.now()}`,
-                              bank_name: '',
-                              account_name: '',
-                              iban: '',
+                      onClick={async () => {
+                        await fetch('/api/admin', {
+                          method: 'POST',
+                          headers: { 'Content-Type': 'application/json' },
+                          body: JSON.stringify({
+                            action: 'save_system_setting',
+                            payload: {
+                              key: 'order_number_config',
+                              value: { prefix: orderNumberPrefix.trim() || 'DB-' },
                             },
-                          ],
+                          }),
                         })
+                        alert('Sipariş numarası ön eki kaydedildi!')
                       }}
-                      className="bg-emerald-600 text-white text-[11px] font-bold px-2.5 py-1.5 rounded-lg inline-flex items-center gap-1 cursor-pointer"
+                      className="bg-slate-900 hover:bg-emerald-600 text-white font-bold px-4 py-2.5 rounded-xl text-xs cursor-pointer transition"
                     >
-                      <Plus className="w-3.5 h-3.5" /> Hesap Ekle
+                      Kaydet
                     </button>
                   </div>
+                </div>
+
+                <div className="bg-white rounded-2xl p-6 border border-slate-200 shadow-sm space-y-5 h-fit">
+                  <h3 className="text-base font-extrabold text-slate-900">
+                    Ödeme Yöntemleri (PayTR &amp; Havale)
+                  </h3>
 
                   <div className="space-y-2.5">
-                    {(Array.isArray(posConfig.bank_accounts) ? posConfig.bank_accounts : []).map(
-                      (acc: any, idx: number, arr: any[]) => (
-                        <div
-                          key={acc.id || idx}
-                          className="bg-slate-50 p-3 rounded-xl border border-slate-200 space-y-2"
-                        >
-                          <div className="flex items-center gap-2">
+                    {[
+                      { key: 'paytr_active', label: 'PayTR Sanal POS (Kredi / Banka Kartı)' },
+                      { key: 'bank_transfer_active', label: 'Banka Havalesi / EFT' },
+                      { key: 'ziraat_active', label: 'Ziraat Bankası Sanal POS (Yakında)' },
+                    ].map((item) => (
+                      <label
+                        key={item.key}
+                        className="flex items-center justify-between p-3 rounded-xl border border-slate-200 cursor-pointer"
+                      >
+                        <span className="text-xs font-bold text-slate-800">{item.label}</span>
+                        <input
+                          type="checkbox"
+                          checked={Boolean(posConfig[item.key])}
+                          onChange={(e) =>
+                            setPosConfig({ ...posConfig, [item.key]: e.target.checked })
+                          }
+                          className="w-5 h-5 accent-emerald-600"
+                        />
+                      </label>
+                    ))}
+                  </div>
+
+                  {/* HAVALE / EFT BANKA HESAPLARI */}
+                  <div className="pt-3 border-t border-slate-100 space-y-3">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-extrabold text-slate-800">
+                        Havale / EFT Banka Hesapları
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const list = Array.isArray(posConfig.bank_accounts)
+                            ? posConfig.bank_accounts
+                            : []
+                          setPosConfig({
+                            ...posConfig,
+                            bank_accounts: [
+                              ...list,
+                              {
+                                id: `bank-${Date.now()}`,
+                                bank_name: '',
+                                account_name: '',
+                                iban: '',
+                              },
+                            ],
+                          })
+                        }}
+                        className="bg-emerald-600 text-white text-[11px] font-bold px-2.5 py-1.5 rounded-lg inline-flex items-center gap-1 cursor-pointer"
+                      >
+                        <Plus className="w-3.5 h-3.5" /> Hesap Ekle
+                      </button>
+                    </div>
+
+                    <div className="space-y-2.5">
+                      {(Array.isArray(posConfig.bank_accounts) ? posConfig.bank_accounts : []).map(
+                        (acc: any, idx: number, arr: any[]) => (
+                          <div
+                            key={acc.id || idx}
+                            className="bg-slate-50 p-3 rounded-xl border border-slate-200 space-y-2"
+                          >
+                            <div className="flex items-center gap-2">
+                              <input
+                                type="text"
+                                placeholder="Banka Adı (Örn: ZİRAAT BANKASI)"
+                                value={acc.bank_name || ''}
+                                onChange={(e) => {
+                                  const next = arr.map((a, i) =>
+                                    i === idx ? { ...a, bank_name: e.target.value } : a
+                                  )
+                                  setPosConfig({ ...posConfig, bank_accounts: next })
+                                }}
+                                className="flex-1 border border-slate-300 bg-white rounded-lg px-2.5 py-1.5 text-xs font-bold"
+                              />
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const next = arr.filter((_, i) => i !== idx)
+                                  setPosConfig({ ...posConfig, bank_accounts: next })
+                                }}
+                                className="text-red-500 p-1 cursor-pointer"
+                              >
+                                <Trash2 className="w-4 h-4" />
+                              </button>
+                            </div>
                             <input
                               type="text"
-                              placeholder="Banka Adı (Örn: ZİRAAT BANKASI)"
-                              value={acc.bank_name || ''}
+                              placeholder="Hesap Sahibi Ünvanı"
+                              value={acc.account_name || ''}
                               onChange={(e) => {
                                 const next = arr.map((a, i) =>
-                                  i === idx ? { ...a, bank_name: e.target.value } : a
+                                  i === idx ? { ...a, account_name: e.target.value } : a
                                 )
                                 setPosConfig({ ...posConfig, bank_accounts: next })
                               }}
-                              className="flex-1 border border-slate-300 bg-white rounded-lg px-2.5 py-1.5 text-xs font-bold"
+                              className="w-full border border-slate-300 bg-white rounded-lg px-2.5 py-1.5 text-xs"
                             />
-                            <button
-                              type="button"
-                              onClick={() => {
-                                const next = arr.filter((_, i) => i !== idx)
+                            <input
+                              type="text"
+                              placeholder="IBAN (TR..)"
+                              value={acc.iban || ''}
+                              onChange={(e) => {
+                                const next = arr.map((a, i) =>
+                                  i === idx ? { ...a, iban: e.target.value } : a
+                                )
                                 setPosConfig({ ...posConfig, bank_accounts: next })
                               }}
-                              className="text-red-500 p-1 cursor-pointer"
-                            >
-                              <Trash2 className="w-4 h-4" />
-                            </button>
+                              className="w-full border border-slate-300 bg-white rounded-lg px-2.5 py-1.5 text-xs font-mono"
+                            />
                           </div>
-                          <input
-                            type="text"
-                            placeholder="Hesap Sahibi Ünvanı"
-                            value={acc.account_name || ''}
-                            onChange={(e) => {
-                              const next = arr.map((a, i) =>
-                                i === idx ? { ...a, account_name: e.target.value } : a
-                              )
-                              setPosConfig({ ...posConfig, bank_accounts: next })
-                            }}
-                            className="w-full border border-slate-300 bg-white rounded-lg px-2.5 py-1.5 text-xs"
-                          />
-                          <input
-                            type="text"
-                            placeholder="IBAN (TR..)"
-                            value={acc.iban || ''}
-                            onChange={(e) => {
-                              const next = arr.map((a, i) =>
-                                i === idx ? { ...a, iban: e.target.value } : a
-                              )
-                              setPosConfig({ ...posConfig, bank_accounts: next })
-                            }}
-                            className="w-full border border-slate-300 bg-white rounded-lg px-2.5 py-1.5 text-xs font-mono"
-                          />
-                        </div>
-                      )
-                    )}
+                        )
+                      )}
+                    </div>
+
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                        Havale Talimatı (Ödeme &amp; Teşekkür Ekranında Görünür)
+                      </label>
+                      <textarea
+                        rows={2}
+                        value={posConfig.bank_transfer_instructions || ''}
+                        onChange={(e) =>
+                          setPosConfig({ ...posConfig, bank_transfer_instructions: e.target.value })
+                        }
+                        className="w-full border border-slate-300 rounded-xl px-3 py-2 text-xs"
+                      />
+                    </div>
                   </div>
 
-                  <div>
-                    <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                      Havale Talimatı (Ödeme &amp; Teşekkür Ekranında Görünür)
-                    </label>
-                    <textarea
-                      rows={2}
-                      value={posConfig.bank_transfer_instructions || ''}
-                      onChange={(e) =>
-                        setPosConfig({ ...posConfig, bank_transfer_instructions: e.target.value })
-                      }
-                      className="w-full border border-slate-300 rounded-xl px-3 py-2 text-xs"
-                    />
-                  </div>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      await fetch('/api/admin', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({
+                          action: 'save_system_setting',
+                          payload: { key: 'pos_config', value: posConfig },
+                        }),
+                      })
+                      alert('Ödeme yöntemleri ve havale bilgileri kaydedildi!')
+                    }}
+                    className="w-full bg-slate-900 hover:bg-emerald-600 text-white font-bold py-2.5 rounded-xl text-xs flex items-center justify-center gap-2 cursor-pointer transition"
+                  >
+                    <Save className="w-4 h-4" />
+                    Ödeme &amp; Havale Ayarlarını Kaydet
+                  </button>
                 </div>
-
-                <button
-                  type="button"
-                  onClick={async () => {
-                    await fetch('/api/admin', {
-                      method: 'POST',
-                      headers: { 'Content-Type': 'application/json' },
-                      body: JSON.stringify({
-                        action: 'save_system_setting',
-                        payload: { key: 'pos_config', value: posConfig },
-                      }),
-                    })
-                    alert('Ödeme yöntemleri ve havale bilgileri kaydedildi!')
-                  }}
-                  className="w-full bg-slate-900 hover:bg-emerald-600 text-white font-bold py-2.5 rounded-xl text-xs flex items-center justify-center gap-2 cursor-pointer transition"
-                >
-                  <Save className="w-4 h-4" />
-                  Ödeme &amp; Havale Ayarlarını Kaydet
-                </button>
               </div>
 
               {/* SOSYAL MEDYA HESAPLARI (+ İLE ARTIRILABİLİR) */}
@@ -3305,6 +3382,7 @@ export default function AdminDashboardPage() {
                   <option value="Detoks Paketleri">Detoks Paketleri</option>
                   <option value="Sporcu Paketleri">Sporcu Paketleri</option>
                   <option value="Ofis Paketleri">Ofis Paketleri</option>
+                  <option value="Tek Öğün">Tek Öğün</option>
                 </select>
               </div>
 
@@ -4021,6 +4099,17 @@ export default function AdminDashboardPage() {
           existingCustomers={stats.customers}
           onClose={() => setManualOrderOpen(false)}
           onSuccess={fetchAllData}
+        />
+      )}
+
+      {/* MODAL 6: SİPARİŞ DETAY, FATURA & MÜŞTERİ NOTLARI */}
+      {detailOrder && (
+        <OrderDetailModal
+          order={detailOrder}
+          deliveries={deliveries.filter((d) => d.order_id === detailOrder.id)}
+          adminName={adminUser?.full_name || 'Admin'}
+          onClose={() => setDetailOrder(null)}
+          onRefresh={fetchAllData}
         />
       )}
     </div>

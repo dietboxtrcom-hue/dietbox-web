@@ -62,6 +62,31 @@ function buildScheduleWithExclusions(
   return { deliveries, estimatedEndDate }
 }
 
+async function generateSequentialOrderNumber(supabase: ReturnType<typeof createAdminClient>) {
+  let prefix = 'DB-'
+  try {
+    const { data: cfg } = await supabase
+      .from('system_settings')
+      .select('value')
+      .eq('key', 'order_number_config')
+      .single()
+    if (cfg?.value?.prefix) prefix = String(cfg.value.prefix)
+  } catch {
+    // Varsayılan ön ek kullanılır
+  }
+
+  try {
+    const { data: seqNum, error } = await supabase.rpc('next_dietbox_order_number')
+    if (!error && seqNum) {
+      return `${prefix}${seqNum}`
+    }
+  } catch {
+    // Sequence henüz çalıştırılmadıysa fallback
+  }
+
+  return `${prefix}${Math.floor(100000 + Math.random() * 900000)}`
+}
+
 export async function POST(request: Request) {
   try {
     const body = await request.json()
@@ -92,6 +117,7 @@ export async function POST(request: Request) {
         weightKg,
         dietitianNote = '',
         orderNote = '',
+        courierNote = '',
         specialOpsNote = '',
         source = 'whatsapp',
       } = payload
@@ -114,7 +140,7 @@ export async function POST(request: Request) {
         holidayDates
       )
 
-      const orderNumber = `DB-WP${Math.floor(100000 + Math.random() * 900000)}`
+      const orderNumber = await generateSequentialOrderNumber(supabase)
       const safeTotal = Number(grandTotal) || 0
       const safeBalance = Number(balanceDue) || 0
 
@@ -146,11 +172,13 @@ export async function POST(request: Request) {
           height_cm: heightCm ? Number(heightCm) : null,
           weight_kg: weightKg ? Number(weightKg) : null,
           order_note: orderNote.trim() || null,
+          courier_note: courierNote.trim() || null,
           dietitian_note: dietitianNote.trim(),
           special_ops_note: specialOpsNote.trim(),
           balance_due: safeBalance,
           excluded_weekdays: excludedWeekdays,
           changed_fields: {},
+          temp_address_changes: {},
           source,
         })
         .select('*')
@@ -181,7 +209,7 @@ export async function POST(request: Request) {
       })
     }
 
-    // 2. ÜYE TAKİP PANOSUNDAN HIZLI GÜNCELLEME (ADRES / PAKET / KALORİ DEĞİŞİKLİĞİNİ OTOMATİK RENKLE)
+    // 2. ÜYE TAKİP PANOSUNDAN HIZLI GÜNCELLEME (PAKET ÇEVİRME, 1 GÜNLÜK ADRES, NOTLAR, BAKİYE)
     if (action === 'update_order_ops') {
       const {
         orderId,
@@ -191,19 +219,24 @@ export async function POST(request: Request) {
         neighborhood_name,
         dietitian_note,
         order_note,
+        courier_note,
         special_ops_note,
         balance_due,
         status,
+        payment_status,
+        temp_address_date,
+        temp_address_text,
       } = payload
 
       if (!orderId) {
         return NextResponse.json({ error: 'Sipariş ID eksik.' }, { status: 400 })
       }
 
-      // Mevcut siparişi çekip hangi alanın değiştiğini yakala
       const { data: existing } = await supabase
         .from('orders')
-        .select('package_title, full_address, district_name, neighborhood_name, dietitian_note, changed_fields')
+        .select(
+          'package_title, previous_package_title, full_address, district_name, neighborhood_name, dietitian_note, changed_fields, temp_address_changes'
+        )
         .eq('id', orderId)
         .single()
 
@@ -214,7 +247,8 @@ export async function POST(request: Request) {
       if (package_title !== undefined) {
         const val = String(package_title).trim()
         updateFields.package_title = val
-        if (existing && val !== String(existing.package_title || '').trim()) {
+        if (existing && val && val !== String(existing.package_title || '').trim()) {
+          updateFields.previous_package_title = existing.package_title
           nextChanged.package = todayStr
         }
       }
@@ -247,11 +281,31 @@ export async function POST(request: Request) {
         nextChanged.address = todayStr
       }
 
+      // 1 günlük tarihli geçici adres değişikliği
+      if (temp_address_date && temp_address_text !== undefined) {
+        const nextTemp = { ...(existing?.temp_address_changes || {}) }
+        if (String(temp_address_text).trim()) {
+          nextTemp[temp_address_date] = String(temp_address_text).trim()
+          nextChanged.address = todayStr
+        } else {
+          delete nextTemp[temp_address_date]
+        }
+        updateFields.temp_address_changes = nextTemp
+      }
+
       if (order_note !== undefined) updateFields.order_note = String(order_note).trim()
+      if (courier_note !== undefined) updateFields.courier_note = String(courier_note).trim()
       if (special_ops_note !== undefined)
         updateFields.special_ops_note = String(special_ops_note).trim()
-      if (balance_due !== undefined) updateFields.balance_due = Number(balance_due) || 0
+      if (balance_due !== undefined) {
+        const bal = Number(balance_due) || 0
+        updateFields.balance_due = bal
+        if (bal === 0 && payment_status === undefined) {
+          updateFields.payment_status = 'paid'
+        }
+      }
       if (status !== undefined) updateFields.status = status
+      if (payment_status !== undefined) updateFields.payment_status = payment_status
 
       updateFields.changed_fields = nextChanged
 
@@ -260,6 +314,66 @@ export async function POST(request: Request) {
         return NextResponse.json({ error: error.message }, { status: 500 })
       }
       return NextResponse.json({ success: true, changed_fields: nextChanged })
+    }
+
+    // 3. SİPARİŞ NOTLARINI GETİR & EKLE (ADMIN İÇ NOTU + MÜŞTERİYE BİLDİRİM NOTU)
+    if (action === 'get_order_notes') {
+      const { orderId } = payload
+      const { data, error } = await supabase
+        .from('order_notes')
+        .select('*')
+        .eq('order_id', orderId)
+        .order('created_at', { ascending: false })
+      if (error) return NextResponse.json({ error: error.message }, { status: 500 })
+      return NextResponse.json({ notes: data || [] })
+    }
+
+    if (action === 'add_order_note') {
+      const { orderId, noteType = 'internal', content, createdBy = 'Admin' } = payload
+      if (!orderId || !String(content || '').trim()) {
+        return NextResponse.json({ error: 'Sipariş ID ve not içeriği zorunludur.' }, { status: 400 })
+      }
+
+      const { data: inserted, error } = await supabase
+        .from('order_notes')
+        .insert({
+          order_id: orderId,
+          note_type: noteType,
+          content: String(content).trim(),
+          created_by: createdBy,
+        })
+        .select('*')
+        .single()
+
+      if (error) return NextResponse.json({ error: error.message }, { status: 500 })
+      return NextResponse.json({ success: true, note: inserted })
+    }
+
+    // 4. EK ÜRÜNLER (ADD-ONS) YÖNETİMİ
+    if (action === 'save_addon_product') {
+      const { id, title, description, price, is_active = true } = payload
+      if (!title || price === undefined) {
+        return NextResponse.json({ error: 'Ürün adı ve fiyat zorunludur.' }, { status: 400 })
+      }
+      const row = {
+        title: String(title).trim(),
+        description: String(description || '').trim(),
+        price: Number(price) || 0,
+        is_active: Boolean(is_active),
+      }
+      const { error } = id
+        ? await supabase.from('addon_products').update(row).eq('id', id)
+        : await supabase.from('addon_products').insert(row)
+
+      if (error) return NextResponse.json({ error: error.message }, { status: 500 })
+      return NextResponse.json({ success: true })
+    }
+
+    if (action === 'delete_addon_product') {
+      const { id } = payload
+      const { error } = await supabase.from('addon_products').delete().eq('id', id)
+      if (error) return NextResponse.json({ error: error.message }, { status: 500 })
+      return NextResponse.json({ success: true })
     }
 
     return NextResponse.json({ error: 'Geçersiz işlem' }, { status: 400 })

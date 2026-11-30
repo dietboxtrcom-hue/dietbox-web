@@ -3,6 +3,7 @@
 
 import { useState, useMemo, useEffect } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
+import Link from 'next/link'
 import { createClient } from '@/lib/supabase/client'
 import {
   DietPackage,
@@ -13,6 +14,7 @@ import {
   AddonProduct,
 } from '@/types/database'
 import { calculateDietboxPrice, formatTRY } from '@/lib/pricing-engine'
+import { addCartItem, getCartTotalCount } from '@/lib/cart-storage'
 import {
   ChevronDown,
   ChevronUp,
@@ -21,6 +23,8 @@ import {
   MapPin,
   PlusCircle,
   Check,
+  CheckCircle2,
+  ArrowRight,
   Utensils,
   Clock,
   Flame,
@@ -58,6 +62,8 @@ export default function PackageConfigurator({
 
   const [menuOpen, setMenuOpen] = useState<boolean>(false)
   const [profileRegionApplied, setProfileRegionApplied] = useState<boolean>(false)
+  const [addedToCartBanner, setAddedToCartBanner] = useState<boolean>(false)
+  const [cartCount, setCartCount] = useState<number>(0)
 
   // Paket türü kontrolleri (Detoks / Ofis / Zaten Laktozsuz-Süt Ürünsüz)
   const titleLower = (pkg.title || '').toLocaleLowerCase('tr-TR')
@@ -391,16 +397,16 @@ export default function PackageConfigurator({
     )
   }
 
-  const handleProceedToCheckout = () => {
+  const pushCurrentSelectionToCart = (): boolean => {
     if (!currentDistrict || !currentNeighborhood) {
       alert('Lütfen teslimat yapılan aktif bir ilçe ve mahalle seçin.')
-      return
+      return false
     }
 
     const customSuffix =
       customizationLabels.length > 0 ? ` [${customizationLabels.join(' • ')}]` : ''
 
-    const orderDraft = {
+    addCartItem({
       packageId: pkg.id,
       packageSlug: pkg.slug,
       packageTitle: `${pkg.title} (${currentTier?.label || `${selectedDays} Günlük`})${
@@ -421,9 +427,19 @@ export default function PackageConfigurator({
       priceBreakdown,
       prefillHeight: searchParams.get('height') || '',
       prefillWeight: searchParams.get('weight') || '',
-    }
+    })
 
-    sessionStorage.setItem('dietbox_checkout_draft', JSON.stringify(orderDraft))
+    setCartCount(getCartTotalCount())
+    return true
+  }
+
+  const handleAddToCart = () => {
+    if (!pushCurrentSelectionToCart()) return
+    setAddedToCartBanner(true)
+  }
+
+  const handleBuyNow = () => {
+    if (!pushCurrentSelectionToCart()) return
     router.push('/odeme')
   }
 
@@ -885,7 +901,7 @@ export default function PackageConfigurator({
 
           <button
             type="button"
-            onClick={handleProceedToCheckout}
+            onClick={handleAddToCart}
             className="flex-1 bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs sm:text-sm py-3.5 px-6 rounded-lg transition flex items-center justify-center gap-2 cursor-pointer"
           >
             <ShoppingBag className="w-4 h-4" />
@@ -894,13 +910,41 @@ export default function PackageConfigurator({
 
           <button
             type="button"
-            onClick={handleProceedToCheckout}
+            onClick={handleBuyNow}
             className="flex-1 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs sm:text-sm py-3.5 px-6 rounded-lg transition flex items-center justify-center gap-2 cursor-pointer shadow-md"
           >
             <Zap className="w-4 h-4" />
             HEMEN AL
           </button>
         </div>
+
+        {/* SEPETE EKLENDİ ONAY BANDI */}
+        {addedToCartBanner && (
+          <div className="bg-emerald-50 border border-emerald-300 rounded-xl p-4 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2 text-xs font-bold text-emerald-950">
+              <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+              <span>
+                <strong>{pkg.title}</strong> sepetinize eklendi. Sepetinizde toplam{' '}
+                <strong>{cartCount} paket</strong> bulunuyor.
+              </span>
+            </div>
+            <div className="flex items-center gap-2">
+              <Link
+                href="/paketler"
+                className="inline-flex items-center gap-1 bg-white border border-emerald-300 hover:border-emerald-500 text-emerald-900 font-bold text-xs px-3 py-2 rounded-lg transition"
+              >
+                Başka Paket Ekle
+              </Link>
+              <Link
+                href="/odeme"
+                className="inline-flex items-center gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs px-4 py-2 rounded-lg transition"
+              >
+                <span>Sepete / Ödemeye Git</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </Link>
+            </div>
+          </div>
+        )}
 
         <div className="flex items-center gap-2 text-xs text-slate-500 pt-1">
           <MapPin className="w-4 h-4 text-emerald-600 shrink-0" />

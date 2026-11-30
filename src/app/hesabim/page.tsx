@@ -31,8 +31,18 @@ import {
   ArrowRight,
   Clock,
   Edit3,
+  AlertCircle,
   X,
 } from 'lucide-react'
+
+function formatDateTR(dateStr?: string | null): string {
+  if (!dateStr) return '-'
+  try {
+    return format(parseISO(String(dateStr).slice(0, 10)), 'dd.MM.yyyy')
+  } catch {
+    return String(dateStr)
+  }
+}
 
 export default function CustomerAccountPage() {
   const router = useRouter()
@@ -209,6 +219,10 @@ export default function CustomerAccountPage() {
     return neighborhoods.filter((n) => Number(n.district_id) === Number(addrDistrictId))
   }, [neighborhoods, addrDistrictId])
 
+  const totalBalanceDue = useMemo(() => {
+    return orders.reduce((sum, o) => sum + Math.max(0, Number(o.balance_due || 0)), 0)
+  }, [orders])
+
   const healthMetrics = useMemo(() => {
     const h = Number(profile.height_cm)
     const w = Number(profile.weight_kg)
@@ -314,7 +328,11 @@ export default function CustomerAccountPage() {
       return
     }
 
-    if (!confirm(`${dateStr} tarihli teslimatı dondurup paket sonuna +1 gün eklemek istiyor musunuz?`))
+    if (
+      !confirm(
+        `${formatDateTR(dateStr)} tarihli teslimatı dondurup paket sonuna +1 gün eklemek istiyor musunuz?`
+      )
+    )
       return
     setFreezingId(deliveryId)
     const res = await fetch('/api/admin', {
@@ -328,7 +346,7 @@ export default function CustomerAccountPage() {
     const data = await res.json()
     setFreezingId(null)
     if (res.ok) {
-      alert(`Gün donduruldu! Yeni paket bitiş tarihiniz: ${data.newEndDate}`)
+      alert(`Gün donduruldu! Yeni paket bitiş tarihiniz: ${formatDateTR(data.newEndDate)}`)
       if (guestSearch) {
         fetchOrdersFromApi({ searchQuery: guestSearch })
       } else if (authUser) {
@@ -394,9 +412,8 @@ export default function CustomerAccountPage() {
         return
       }
       alert(
-        `Teslimat adresiniz güncellendi! ${format(
-          parseISO(data.nextDeliveryDate),
-          'dd.MM.yyyy'
+        `Teslimat adresiniz güncellendi! ${formatDateTR(
+          data.nextDeliveryDate
         )} tarihli teslimattan itibaren yeni adresinize gönderim yapılacaktır.`
       )
       setAddressModalOrder(null)
@@ -435,6 +452,21 @@ export default function CustomerAccountPage() {
             </div>
 
             <div className="flex flex-wrap items-center gap-4">
+              {totalBalanceDue > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('orders')}
+                  className="bg-red-500/20 hover:bg-red-500/30 border border-red-400/50 rounded-2xl px-4 py-2.5 text-left cursor-pointer transition"
+                >
+                  <span className="block text-red-200 text-[10px] font-bold uppercase">
+                    Toplam Kalan Bakiye
+                  </span>
+                  <strong className="text-base font-black text-white">
+                    {formatTRY(totalBalanceDue)}
+                  </strong>
+                </button>
+              )}
+
               {healthMetrics && (
                 <div className="bg-white/10 border border-white/15 rounded-2xl px-4 py-2.5 flex items-center gap-4 text-xs">
                   <div>
@@ -508,6 +540,11 @@ export default function CustomerAccountPage() {
             >
               <Package className="w-4 h-4" />
               Siparişlerim, Adres &amp; Gün Dondurma ({orders.length})
+              {totalBalanceDue > 0 && (
+                <span className="bg-red-500 text-white text-[10px] font-black px-2 py-0.5 rounded-full">
+                  Bakiye Var
+                </span>
+              )}
             </button>
           </div>
         )}
@@ -939,6 +976,7 @@ export default function CustomerAccountPage() {
                 const addrEligibility = nextScheduled
                   ? getAddressChangeEligibility(nextScheduled.delivery_date)
                   : null
+                const balanceDue = Math.max(0, Number(order.balance_due || 0))
 
                 return (
                   <div
@@ -954,6 +992,17 @@ export default function CustomerAccountPage() {
                           <h3 className="font-extrabold text-slate-900">
                             {order.package_title} ({order.duration_days} Gün)
                           </h3>
+                          {balanceDue > 0 ? (
+                            <span className="inline-flex items-center gap-1 bg-red-100 text-red-800 border border-red-300 text-[11px] font-extrabold px-2.5 py-0.5 rounded-full">
+                              <AlertCircle className="w-3.5 h-3.5" />
+                              Kalan Bakiye: {formatTRY(balanceDue)}
+                            </span>
+                          ) : (
+                            <span className="inline-flex items-center gap-1 bg-emerald-50 text-emerald-700 border border-emerald-200 text-[11px] font-bold px-2.5 py-0.5 rounded-full">
+                              <CheckCircle2 className="w-3 h-3" />
+                              Ödeme Tamamlandı
+                            </span>
+                          )}
                         </div>
                         <p className="text-xs text-slate-500 flex items-center gap-1.5">
                           <MapPin className="w-3.5 h-3.5 text-[#51a885] shrink-0" />
@@ -994,11 +1043,13 @@ export default function CustomerAccountPage() {
                     <div className="flex flex-wrap items-center gap-4 text-xs text-slate-600">
                       <span className="flex items-center gap-1.5">
                         <CalendarCheck className="w-4 h-4 text-[#51a885]" />
-                        Başlangıç: <strong>{order.start_date}</strong>
+                        Başlangıç: <strong>{formatDateTR(order.start_date)}</strong>
                       </span>
                       <span>
                         Bitiş:{' '}
-                        <strong className="text-[#51a885]">{order.estimated_end_date}</strong>
+                        <strong className="text-[#51a885]">
+                          {formatDateTR(order.estimated_end_date)}
+                        </strong>
                       </span>
                     </div>
 
@@ -1026,7 +1077,7 @@ export default function CustomerAccountPage() {
                           >
                             <div>
                               <strong className="block">
-                                {format(parseISO(del.delivery_date), 'dd.MM.yyyy')}
+                                {formatDateTR(del.delivery_date)}
                               </strong>
                               <span className="text-[11px] opacity-80">
                                 {del.package_quantity} Paket
@@ -1095,10 +1146,7 @@ export default function CustomerAccountPage() {
                 </h3>
                 <p className="text-xs text-slate-500">
                   Sipariş: <strong>{addressModalOrder.order_number}</strong> • Geçerlilik:{' '}
-                  <strong>
-                    {format(parseISO(addressModalOrder._nextDeliveryDate), 'dd.MM.yyyy')}
-                  </strong>{' '}
-                  ve sonrası
+                  <strong>{formatDateTR(addressModalOrder._nextDeliveryDate)}</strong> ve sonrası
                 </p>
               </div>
               <button

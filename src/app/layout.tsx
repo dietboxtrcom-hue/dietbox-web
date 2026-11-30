@@ -4,6 +4,7 @@ import { Geist, Geist_Mono } from 'next/font/google'
 import './globals.css'
 import CookieConsent from '@/components/CookieConsent'
 import ActivityTracker from '@/components/ActivityTracker'
+import SitePopup, { SitePopupConfig } from '@/components/SitePopup'
 import { createAdminClient } from '@/lib/supabase/server'
 import TrackingScripts, { TrackingConfig } from '@/components/TrackingScripts'
 
@@ -32,17 +33,19 @@ export default async function RootLayout({
   children: React.ReactNode
 }>) {
   let trackingConfig: TrackingConfig | null = null
+  let popupConfig: SitePopupConfig | null = null
 
   try {
     const supabase = createAdminClient()
-    const { data } = await supabase
-      .from('system_settings')
-      .select('value')
-      .eq('key', 'tracking_config')
-      .single()
-    trackingConfig = data?.value || null
+    const [trackRes, popRes] = await Promise.all([
+      supabase.from('system_settings').select('value').eq('key', 'tracking_config').single(),
+      supabase.from('system_settings').select('value').eq('key', 'site_popup_config').single(),
+    ])
+    trackingConfig = trackRes.data?.value || null
+    popupConfig = popRes.data?.value || null
   } catch {
     trackingConfig = null
+    popupConfig = null
   }
 
   return (
@@ -63,6 +66,7 @@ export default async function RootLayout({
         <TrackingScripts config={trackingConfig} />
         <CookieConsent />
         <ActivityTracker />
+        <SitePopup config={popupConfig} />
         {children}
       </body>
     </html>

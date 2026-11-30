@@ -1,19 +1,23 @@
 // src/app/giris/page.tsx
 'use client'
 
-import { useState, useEffect } from 'react'
-import { useRouter } from 'next/navigation'
+import { useState, useEffect, Suspense } from 'react'
+import { useRouter, useSearchParams } from 'next/navigation'
 import Link from 'next/link'
 import { createClient } from '@/lib/supabase/client'
 import SiteHeader from '@/components/SiteHeader'
 import SiteFooter from '@/components/SiteFooter'
 import { User, Phone, Mail, Lock, ArrowRight, ShieldCheck, CheckCircle2 } from 'lucide-react'
 
-export default function CustomerAuthPage() {
+function CustomerAuthContent() {
   const router = useRouter()
+  const searchParams = useSearchParams()
+  const redirectTarget = searchParams.get('redirect') || '/hesabim'
+  const initialMode = searchParams.get('mode') === 'register' ? 'register' : 'login'
+
   const [menus, setMenus] = useState<any[]>([])
   const [settings, setSettings] = useState<any>({})
-  const [mode, setMode] = useState<'login' | 'register'>('login')
+  const [mode, setMode] = useState<'login' | 'register'>(initialMode)
 
   const [fullName, setFullName] = useState('')
   const [phone, setPhone] = useState('')
@@ -23,9 +27,13 @@ export default function CustomerAuthPage() {
   const [successMsg, setSuccessMsg] = useState('')
 
   useEffect(() => {
+    setMode(initialMode)
+  }, [initialMode])
+
+  useEffect(() => {
     const supabase = createClient()
     supabase.auth.getUser().then(({ data }) => {
-      if (data?.user) router.replace('/hesabim')
+      if (data?.user) router.replace(redirectTarget)
     })
 
     Promise.all([
@@ -35,7 +43,7 @@ export default function CustomerAuthPage() {
       setMenus(mRes.data || [])
       if (sRes.data?.value) setSettings(sRes.data.value)
     })
-  }, [router])
+  }, [router, redirectTarget])
 
   const handleAuth = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -57,7 +65,6 @@ export default function CustomerAuthPage() {
         return alert(error.message)
       }
 
-      // Profil tablosuna temel bilgileri kaydet
       if (data?.user) {
         await supabase.from('profiles').upsert(
           {
@@ -70,23 +77,33 @@ export default function CustomerAuthPage() {
         )
       }
 
-      // Gmail SMTP üzerinden müşteriye + admine çift taraflı hoş geldiniz maili gönder
-      await fetch('/api/mail/welcome', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ fullName, email, phone }),
-      })
+      try {
+        await fetch('/api/mail/welcome', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ fullName, email, phone }),
+        })
+      } catch {
+        // Mail hatası akışı engellemesin
+      }
 
       setLoading(false)
+
+      // Oturum otomatik açıldıysa doğrudan hedef sayfaya (örn. /odeme) dön
+      if (data?.session) {
+        router.push(redirectTarget)
+        return
+      }
+
       setSuccessMsg(
-        'Üyeliğiniz oluşturuldu ve bilgilendirme e-postası gönderildi! Şimdi giriş yaparak profilinizi ve siparişlerinizi yönetebilirsiniz.'
+        'Üyeliğiniz oluşturuldu ve bilgilendirme e-postası gönderildi! Şimdi giriş yaparak devam edebilirsiniz.'
       )
       setMode('login')
     } else {
       const { error } = await supabase.auth.signInWithPassword({ email, password })
       setLoading(false)
       if (error) return alert('E-posta veya şifre hatalı.')
-      router.push('/hesabim')
+      router.push(redirectTarget)
     }
   }
 
@@ -96,6 +113,12 @@ export default function CustomerAuthPage() {
 
       <main className="max-w-md w-full mx-auto px-4 py-14">
         <div className="bg-white rounded-3xl p-8 border border-slate-200/80 shadow-[0_20px_50px_rgba(0,0,0,0.05)] space-y-6">
+          {redirectTarget === '/odeme' && (
+            <div className="bg-emerald-50 border border-emerald-200 rounded-2xl px-4 py-3 text-xs text-emerald-900 font-semibold text-center">
+              Giriş veya üyelik sonrası sepetinizdeki paketle ödeme ekranına otomatik döneceksiniz.
+            </div>
+          )}
+
           <div className="grid grid-cols-2 gap-2 bg-slate-100 p-1.5 rounded-2xl">
             <button
               type="button"
@@ -193,8 +216,16 @@ export default function CustomerAuthPage() {
             </button>
           </form>
 
-          <div className="pt-4 border-t border-slate-100 text-center">
-            <Link href="/hesabim" className="text-xs font-bold text-[#51a885] hover:underline">
+          <div className="pt-4 border-t border-slate-100 text-center space-y-2">
+            {redirectTarget === '/odeme' && (
+              <Link
+                href="/odeme"
+                className="block text-xs font-bold text-slate-500 hover:text-slate-900"
+              >
+                &larr; Üye Olmadan Ödemeye Geri Dön
+              </Link>
+            )}
+            <Link href="/hesabim" className="block text-xs font-bold text-[#51a885] hover:underline">
               Üye Olmadan Sipariş No / Telefon ile Paket Takibi &rarr;
             </Link>
           </div>
@@ -208,5 +239,13 @@ export default function CustomerAuthPage() {
 
       <SiteFooter generalSettings={settings} />
     </div>
+  )
+}
+
+export default function CustomerAuthPage() {
+  return (
+    <Suspense fallback={<div className="min-h-screen bg-[#f8faf9]" />}>
+      <CustomerAuthContent />
+    </Suspense>
   )
 }

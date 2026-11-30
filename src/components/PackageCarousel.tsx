@@ -116,7 +116,7 @@ export default function PackageCarousel({ packages }: Props) {
           className="inline-flex items-center gap-2 text-xs font-extrabold text-slate-900 bg-[#eab130]/20 hover:bg-[#eab130] px-4 py-2.5 rounded-xl transition"
         >
           <LayoutGrid className="w-4 h-4 text-slate-900" />
-          Tüm 21 Paketi Alt Alta İncele
+          Tüm {packages.length} Paketi Alt Alta İncele
         </Link>
       </div>
 

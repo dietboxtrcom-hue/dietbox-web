@@ -15,13 +15,17 @@ import {
   Wallet,
   CalendarClock,
   Sparkles,
+  RefreshCw,
+  MapPin,
   X,
   Save,
+  Trash2,
 } from 'lucide-react'
 
 interface Props {
   orders: any[]
   deliveries: any[]
+  packages?: any[]
   onOpenManualOrder: () => void
   onRefresh: () => void
 }
@@ -43,9 +47,19 @@ const WEEKDAY_NAMES: Record<number, string> = {
   6: 'Cmt',
 }
 
+function formatDateTR(dateStr?: string | null): string {
+  if (!dateStr) return '-'
+  try {
+    return format(parseISO(String(dateStr).slice(0, 10)), 'dd.MM.yyyy')
+  } catch {
+    return String(dateStr)
+  }
+}
+
 export default function MemberTrackingBoard({
   orders,
   deliveries,
+  packages = [],
   onOpenManualOrder,
   onRefresh,
 }: Props) {
@@ -54,6 +68,12 @@ export default function MemberTrackingBoard({
   const [scheduleFilter, setScheduleFilter] = useState<string>('all')
   const [editingOrder, setEditingOrder] = useState<any | null>(null)
   const [savingEdit, setSavingEdit] = useState(false)
+
+  // Düzenle Modalı Ek Araçları: Paket Çevirme & 1 Günlük Adres Değişikliği
+  const [showConvertPackage, setShowConvertPackage] = useState(false)
+  const [showTempAddress, setShowTempAddress] = useState(false)
+  const [tempAddrDate, setTempAddrDate] = useState('')
+  const [tempAddrText, setTempAddrText] = useState('')
 
   const todayStr = format(new Date(), 'yyyy-MM-dd')
 
@@ -82,6 +102,9 @@ export default function MemberTrackingBoard({
       return {
         ...o,
         shortPackage: getShortPackageName(o.package_title || ''),
+        previousShortPackage: o.previous_package_title
+          ? getShortPackageName(o.previous_package_title)
+          : '',
         dietitianSummary: extractDietitianAndCalorieNote(o),
         remainingDays,
         frozenCount: frozenDeliveries.length,
@@ -98,36 +121,33 @@ export default function MemberTrackingBoard({
       special: enrichedOrders.filter(
         (o) =>
           (o.special_ops_note && o.special_ops_note.trim()) ||
-          (Array.isArray(o.excluded_weekdays) && o.excluded_weekdays.length > 0)
+          (Array.isArray(o.excluded_weekdays) && o.excluded_weekdays.length > 0) ||
+          (o.temp_address_changes && Object.keys(o.temp_address_changes).length > 0)
       ).length,
       balances: enrichedOrders.filter((o) => Number(o.balance_due || 0) > 0).length,
       totalBalanceAmount: enrichedOrders.reduce((s, o) => s + Number(o.balance_due || 0), 0),
     }
   }, [enrichedOrders, todayStr])
 
+  // Yeni sipariş her zaman en üstte olacak şekilde (created_at DESC) sırala
   const visibleOrders = useMemo(() => {
     let list = [...enrichedOrders]
 
     if (tab === 'ending') {
-      list = list
-        .filter((o) => o.status === 'active' && o.daysUntilEnd >= -1)
-        .sort((a, b) => (a.estimated_end_date || '').localeCompare(b.estimated_end_date || ''))
+      list = list.filter((o) => o.status === 'active' && o.daysUntilEnd >= -1)
     } else if (tab === 'starting') {
-      list = list
-        .filter((o) => o.start_date && o.start_date >= todayStr)
-        .sort((a, b) => (a.start_date || '').localeCompare(b.start_date || ''))
+      list = list.filter((o) => o.start_date && o.start_date >= todayStr)
     } else if (tab === 'frozen') {
       list = list.filter((o) => o.frozenCount > 0 || o.status === 'frozen')
     } else if (tab === 'special') {
       list = list.filter(
         (o) =>
           (o.special_ops_note && o.special_ops_note.trim()) ||
-          (Array.isArray(o.excluded_weekdays) && o.excluded_weekdays.length > 0)
+          (Array.isArray(o.excluded_weekdays) && o.excluded_weekdays.length > 0) ||
+          (o.temp_address_changes && Object.keys(o.temp_address_changes).length > 0)
       )
     } else if (tab === 'balances') {
-      list = list
-        .filter((o) => Number(o.balance_due || 0) > 0)
-        .sort((a, b) => Number(b.balance_due || 0) - Number(a.balance_due || 0))
+      list = list.filter((o) => Number(o.balance_due || 0) > 0)
     }
 
     if (scheduleFilter !== 'all') {
@@ -147,36 +167,57 @@ export default function MemberTrackingBoard({
           (o.customer_name || '').toLowerCase().includes(q) ||
           (o.customer_phone || '').toLowerCase().includes(q) ||
           (o.shortPackage || '').toLowerCase().includes(q) ||
+          (o.previousShortPackage || '').toLowerCase().includes(q) ||
           (o.order_note || '').toLowerCase().includes(q) ||
+          (o.courier_note || '').toLowerCase().includes(q) ||
           (o.dietitian_note || '').toLowerCase().includes(q) ||
           (o.special_ops_note || '').toLowerCase().includes(q)
       )
     }
 
+    // Yeni sipariş en üste
+    list.sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')))
+
     return list
   }, [enrichedOrders, tab, scheduleFilter, search, todayStr])
+
+  const openEditModal = (order: any) => {
+    setEditingOrder({ ...order })
+    setShowConvertPackage(false)
+    setShowTempAddress(false)
+    setTempAddrDate('')
+    setTempAddrText('')
+  }
 
   const handleSaveOpsEdit = async (e: React.FormEvent) => {
     e.preventDefault()
     if (!editingOrder) return
     setSavingEdit(true)
     try {
+      const payload: Record<string, any> = {
+        orderId: editingOrder.id,
+        package_title: editingOrder.package_title || '',
+        district_name: editingOrder.district_name || '',
+        neighborhood_name: editingOrder.neighborhood_name || '',
+        full_address: editingOrder.full_address || '',
+        dietitian_note: editingOrder.dietitian_note || '',
+        order_note: editingOrder.order_note || '',
+        courier_note: editingOrder.courier_note || '',
+        special_ops_note: editingOrder.special_ops_note || '',
+        balance_due: Number(editingOrder.balance_due) || 0,
+      }
+
+      if (showTempAddress && tempAddrDate && tempAddrText.trim()) {
+        payload.temp_address_date = tempAddrDate
+        payload.temp_address_text = tempAddrText.trim()
+      }
+
       const res = await fetch('/api/admin/operations', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           action: 'update_order_ops',
-          payload: {
-            orderId: editingOrder.id,
-            package_title: editingOrder.package_title || '',
-            district_name: editingOrder.district_name || '',
-            neighborhood_name: editingOrder.neighborhood_name || '',
-            full_address: editingOrder.full_address || '',
-            dietitian_note: editingOrder.dietitian_note || '',
-            order_note: editingOrder.order_note || '',
-            special_ops_note: editingOrder.special_ops_note || '',
-            balance_due: Number(editingOrder.balance_due) || 0,
-          },
+          payload,
         }),
       })
       if (res.ok) {
@@ -187,6 +228,31 @@ export default function MemberTrackingBoard({
       }
     } finally {
       setSavingEdit(false)
+    }
+  }
+
+  const handleDeleteTempAddress = async (orderId: string, dateKey: string) => {
+    if (!confirm(`${formatDateTR(dateKey)} tarihli geçici adres kaydını silmek istiyor musunuz?`))
+      return
+    const res = await fetch('/api/admin/operations', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        action: 'update_order_ops',
+        payload: {
+          orderId,
+          temp_address_date: dateKey,
+          temp_address_text: '',
+        },
+      }),
+    })
+    if (res.ok) {
+      if (editingOrder && editingOrder.id === orderId) {
+        const nextTemp = { ...(editingOrder.temp_address_changes || {}) }
+        delete nextTemp[dateKey]
+        setEditingOrder({ ...editingOrder, temp_address_changes: nextTemp })
+      }
+      onRefresh()
     }
   }
 
@@ -212,7 +278,7 @@ export default function MemberTrackingBoard({
             Üye Takip Panosu (Başlangıç / Bitiş / Dondurma / Bakiye)
           </h2>
           <p className="text-xs text-slate-500">
-            Adres, paket veya kalori güncellendiğinde ertesi günkü sevkiyat Excel&apos;inde ilgili hücre otomatik sarı vurgulanır.
+            En yeni sipariş en üstte listelenir. Adres, paket veya kalori değiştiğinde sevkiyat Excel&apos;inde ilgili hücre otomatik sarı vurgulanır.
           </p>
         </div>
 
@@ -277,7 +343,7 @@ export default function MemberTrackingBoard({
             { key: 'expiring3', label: 'Son 3 Gün' },
             { key: 'except_sunday', label: 'Pazar Hariç' },
             { key: 'weekdays_only', label: 'H.Sonu Hariç' },
-            { key: 'allergen', label: 'Alerjeni Olanlar' },
+            { key: 'allergen', label: 'Notu Olanlar' },
           ].map((f) => (
             <button
               key={f.key}
@@ -298,7 +364,7 @@ export default function MemberTrackingBoard({
           <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
           <input
             type="text"
-            placeholder="Üye adı, paket, alerjen, not ara..."
+            placeholder="Üye adı, paket, not ara..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             className="w-full border border-slate-300 rounded-xl pl-9 pr-3 py-2 text-xs"
@@ -314,8 +380,8 @@ export default function MemberTrackingBoard({
               <th className="p-3">Üye &amp; Telefon</th>
               <th className="p-3">Tarih Aralığı &amp; Kalan</th>
               <th className="p-3">Paket &amp; Plan</th>
-              <th className="p-3">Diyetisyen / Kalori &amp; Alerjen</th>
-              <th className="p-3">Özel Not / Bakiye</th>
+              <th className="p-3">Diyetisyen / Kalori &amp; Notlar</th>
+              <th className="p-3">Özel Not / 1 Günlük Adres / Bakiye</th>
               <th className="p-3 text-right">İşlem</th>
             </tr>
           </thead>
@@ -326,6 +392,11 @@ export default function MemberTrackingBoard({
                   ? o.excluded_weekdays.map((d: number) => WEEKDAY_NAMES[d] || d).join(', ') +
                     ' Hariç'
                   : ''
+              const tempAddressEntries = Object.entries(o.temp_address_changes || {}) as [
+                string,
+                string,
+              ][]
+
               return (
                 <tr key={o.id} className="hover:bg-slate-50/70">
                   <td className="p-3">
@@ -337,7 +408,7 @@ export default function MemberTrackingBoard({
 
                   <td className="p-3 whitespace-nowrap">
                     <span className="block font-bold text-slate-800">
-                      {o.start_date} &rarr;{' '}
+                      {formatDateTR(o.start_date)} &rarr;{' '}
                       <span
                         className={
                           o.daysUntilEnd >= 0 && o.daysUntilEnd <= 3
@@ -345,7 +416,7 @@ export default function MemberTrackingBoard({
                             : 'text-emerald-700'
                         }
                       >
-                        {o.estimated_end_date}
+                        {formatDateTR(o.estimated_end_date)}
                       </span>
                     </span>
                     <span className="text-[11px] text-slate-500">
@@ -360,6 +431,12 @@ export default function MemberTrackingBoard({
 
                   <td className="p-3">
                     <strong className="text-slate-900 block">{o.shortPackage}</strong>
+                    {/* ESKİ PAKET VARSA ALTTA FARKLI RENKTE GÖSTER */}
+                    {o.previousShortPackage && (
+                      <span className="inline-block mt-1 bg-purple-50 text-purple-800 border border-purple-200 text-[10px] font-bold px-2 py-0.5 rounded">
+                        Eski Paket: {o.previousShortPackage}
+                      </span>
+                    )}
                     <div className="flex flex-wrap gap-1 mt-1">
                       <span className="text-[10px] font-bold bg-slate-100 text-slate-700 px-2 py-0.5 rounded">
                         {SCHEDULE_LABELS[o.delivery_schedule_type] || 'H.Sonu Dahil'}
@@ -380,17 +457,31 @@ export default function MemberTrackingBoard({
                     )}
                     {o.order_note && (
                       <span className="block bg-red-50 text-red-700 border border-red-200 px-2 py-1 rounded-lg font-bold text-[11px]">
-                        Alerjen: {o.order_note}
+                        Mutfak: {o.order_note}
+                      </span>
+                    )}
+                    {o.courier_note && (
+                      <span className="block bg-sky-50 text-sky-800 border border-sky-200 px-2 py-1 rounded-lg font-bold text-[11px]">
+                        Kurye: {o.courier_note}
                       </span>
                     )}
                   </td>
 
-                  <td className="p-3 space-y-1">
+                  <td className="p-3 space-y-1 max-w-xs">
                     {o.special_ops_note && (
                       <span className="block bg-amber-50 text-amber-900 border border-amber-200 px-2 py-0.5 rounded font-semibold text-[11px]">
                         {o.special_ops_note}
                       </span>
                     )}
+                    {tempAddressEntries.map(([dKey, addrVal]) => (
+                      <span
+                        key={dKey}
+                        className="block bg-indigo-50 text-indigo-900 border border-indigo-200 px-2 py-1 rounded text-[11px] font-semibold"
+                      >
+                        <strong className="text-indigo-700">{formatDateTR(dKey)} Adres:</strong>{' '}
+                        {addrVal}
+                      </span>
+                    ))}
                     {Number(o.balance_due || 0) > 0 && (
                       <div className="flex items-center gap-1.5">
                         <span className="bg-red-600 text-white font-extrabold px-2 py-0.5 rounded text-[11px]">
@@ -411,7 +502,7 @@ export default function MemberTrackingBoard({
                   <td className="p-3 text-right">
                     <button
                       type="button"
-                      onClick={() => setEditingOrder({ ...o })}
+                      onClick={() => openEditModal(o)}
                       className="bg-slate-900 hover:bg-emerald-600 text-white text-[11px] font-bold px-3 py-1.5 rounded-lg inline-flex items-center gap-1 cursor-pointer transition"
                     >
                       <Edit3 className="w-3.5 h-3.5" /> Düzenle
@@ -431,12 +522,12 @@ export default function MemberTrackingBoard({
         </table>
       </div>
 
-      {/* HIZLI DÜZENLEME MODALI (PAKET / KALORİ / ADRES DEĞİŞİKLİĞİ EXCEL'DE SARI YANAR) */}
+      {/* HIZLI DÜZENLEME MODALI */}
       {editingOrder && (
         <div className="fixed inset-0 bg-slate-950/70 z-50 flex items-center justify-center p-4 overflow-y-auto">
           <form
             onSubmit={handleSaveOpsEdit}
-            className="bg-white rounded-3xl max-w-xl w-full p-6 space-y-4 shadow-2xl max-h-[90vh] overflow-y-auto"
+            className="bg-white rounded-3xl max-w-2xl w-full p-6 space-y-4 shadow-2xl max-h-[92vh] overflow-y-auto"
           >
             <div className="flex items-center justify-between border-b border-slate-200 pb-3">
               <div>
@@ -449,6 +540,130 @@ export default function MemberTrackingBoard({
                 <X className="w-5 h-5" />
               </button>
             </div>
+
+            {/* HIZLI İŞLEM BUTONLARI: PAKET ÇEVİR & 1 GÜNLÜK ADRES */}
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => setShowConvertPackage((prev) => !prev)}
+                className={`px-3.5 py-2 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 border cursor-pointer transition ${
+                  showConvertPackage
+                    ? 'bg-purple-600 text-white border-purple-600'
+                    : 'bg-purple-50 text-purple-800 border-purple-200 hover:bg-purple-100'
+                }`}
+              >
+                <RefreshCw className="w-3.5 h-3.5" />
+                Paketi Çevir
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setShowTempAddress((prev) => !prev)}
+                className={`px-3.5 py-2 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 border cursor-pointer transition ${
+                  showTempAddress
+                    ? 'bg-indigo-600 text-white border-indigo-600'
+                    : 'bg-indigo-50 text-indigo-800 border-indigo-200 hover:bg-indigo-100'
+                }`}
+              >
+                <MapPin className="w-3.5 h-3.5" />
+                1 Günlük Adres Değişikliği &amp; Tarih
+              </button>
+            </div>
+
+            {/* PAKET ÇEVİRME KUTUSU */}
+            {showConvertPackage && (
+              <div className="bg-purple-50/70 border border-purple-200 rounded-2xl p-4 space-y-2.5">
+                <span className="block text-xs font-extrabold text-purple-950">
+                  Yeni Pakete Çevir (Eski paket altta farklı renkte saklanır):
+                </span>
+                {packages.length > 0 && (
+                  <select
+                    defaultValue=""
+                    onChange={(e) => {
+                      if (!e.target.value) return
+                      setEditingOrder({
+                        ...editingOrder,
+                        package_title: `${e.target.value} (${editingOrder.duration_days || 14} Günlük)`,
+                      })
+                    }}
+                    className="w-full border border-purple-300 bg-white rounded-xl px-3 py-2 text-xs font-bold"
+                  >
+                    <option value="">-- Hazır Paketlerden Seçin --</option>
+                    {packages.map((p) => (
+                      <option key={p.id} value={p.title}>
+                        {p.title}
+                      </option>
+                    ))}
+                    <option value="Özel Menü">Özel Menü (Kişiye Özel)</option>
+                  </select>
+                )}
+                <p className="text-[11px] text-purple-800">
+                  Mevcut Paket: <strong>{editingOrder.shortPackage}</strong>
+                </p>
+              </div>
+            )}
+
+            {/* 1 GÜNLÜK TARİHLİ ADRES DEĞİŞİKLİĞİ KUTUSU */}
+            {showTempAddress && (
+              <div className="bg-indigo-50/70 border border-indigo-200 rounded-2xl p-4 space-y-3">
+                <span className="block text-xs font-extrabold text-indigo-950">
+                  1 Günlük Geçici Adres Değişikliği Ekle
+                </span>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                  <div>
+                    <label className="block text-[11px] font-bold text-indigo-900 mb-1">
+                      Geçerli Tarih *
+                    </label>
+                    <input
+                      type="date"
+                      value={tempAddrDate}
+                      onChange={(e) => setTempAddrDate(e.target.value)}
+                      className="w-full border border-indigo-300 bg-white rounded-xl px-3 py-2 text-xs font-bold"
+                    />
+                  </div>
+                  <div className="sm:col-span-2">
+                    <label className="block text-[11px] font-bold text-indigo-900 mb-1">
+                      O Gün Gidecek Adres (İlçe / Mahalle / Açık Adres)
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="Örn: Beşiktaş / Etiler - İş yeri adresi..."
+                      value={tempAddrText}
+                      onChange={(e) => setTempAddrText(e.target.value)}
+                      className="w-full border border-indigo-300 bg-white rounded-xl px-3 py-2 text-xs"
+                    />
+                  </div>
+                </div>
+
+                {editingOrder.temp_address_changes &&
+                  Object.keys(editingOrder.temp_address_changes).length > 0 && (
+                    <div className="space-y-1.5 pt-2 border-t border-indigo-200">
+                      <span className="text-[11px] font-bold text-indigo-900 block">
+                        Kayıtlı 1 Günlük Adresler:
+                      </span>
+                      {(Object.entries(editingOrder.temp_address_changes) as [string, string][]).map(
+                        ([dKey, val]) => (
+                          <div
+                            key={dKey}
+                            className="flex items-center justify-between gap-2 bg-white border border-indigo-200 rounded-lg px-3 py-1.5 text-[11px]"
+                          >
+                            <span>
+                              <strong>{formatDateTR(dKey)}:</strong> {val}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteTempAddress(editingOrder.id, dKey)}
+                              className="text-red-500 hover:text-red-700 p-1 cursor-pointer"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        )
+                      )}
+                    </div>
+                  )}
+              </div>
+            )}
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div className="sm:col-span-2">
@@ -505,7 +720,7 @@ export default function MemberTrackingBoard({
 
               <div className="sm:col-span-2">
                 <label className="block text-xs font-bold text-slate-700 mb-1">
-                  Açık Adres (Değişirse Excel&apos;de Sarı Vurgulanır)
+                  Kalıcı Açık Adres (Değişirse Excel&apos;de Sarı Vurgulanır)
                 </label>
                 <textarea
                   rows={2}
@@ -517,15 +732,31 @@ export default function MemberTrackingBoard({
                 />
               </div>
 
-              <div className="sm:col-span-2">
-                <label className="block text-xs font-bold text-slate-700 mb-1">
-                  Alerjen / Mutfak Kısıt Notu
+              <div>
+                <label className="block text-xs font-bold text-red-700 mb-1">
+                  Notlar (Mutfak / Alerjen)
                 </label>
                 <textarea
                   rows={2}
+                  placeholder="Örn: Domates yemez, tuzsuz..."
                   value={editingOrder.order_note || ''}
                   onChange={(e) => setEditingOrder({ ...editingOrder, order_note: e.target.value })}
-                  className="w-full border border-slate-300 rounded-xl px-3.5 py-2 text-xs"
+                  className="w-full border border-red-200 rounded-xl px-3.5 py-2 text-xs"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-sky-800 mb-1">
+                  Kurye Notu
+                </label>
+                <textarea
+                  rows={2}
+                  placeholder="Örn: Zile basmayın, güvenliğe bırakın..."
+                  value={editingOrder.courier_note || ''}
+                  onChange={(e) =>
+                    setEditingOrder({ ...editingOrder, courier_note: e.target.value })
+                  }
+                  className="w-full border border-sky-200 rounded-xl px-3.5 py-2 text-xs"
                 />
               </div>
 

@@ -51,7 +51,7 @@ export default async function HomePage() {
               <Utensils className="w-6 h-6" />
             </div>
             <div>
-              <span className="text-2xl font-black text-slate-900 block">21 Özel</span>
+              <span className="text-2xl font-black text-slate-900 block">{packageList.length} Özel</span>
               <span className="text-xs font-semibold text-slate-500">Diyet & Detoks Paketi</span>
             </div>
           </div>

@@ -5,6 +5,32 @@ import { generateDeliverySchedule } from '@/lib/calendar-engine'
 import { sendOrderEmails } from '@/lib/mailer'
 import { DeliveryScheduleType } from '@/types/database'
 
+async function generateSequentialOrderNumber(supabase: ReturnType<typeof createAdminClient>) {
+  let prefix = 'DB-'
+  try {
+    const { data: cfg } = await supabase
+      .from('system_settings')
+      .select('value')
+      .eq('key', 'order_number_config')
+      .single()
+    if (cfg?.value?.prefix) prefix = String(cfg.value.prefix)
+  } catch {
+    // Varsayılan ön ek kullanılır
+  }
+
+  try {
+    const { data: seqNum, error } = await supabase.rpc('next_dietbox_order_number')
+    if (!error && seqNum) {
+      return `${prefix}${seqNum}`
+    }
+  } catch {
+    // Sequence henüz çalıştırılmadıysa fallback
+  }
+
+  const randomCode = Math.floor(100000 + Math.random() * 900000)
+  return `${prefix}${randomCode}`
+}
+
 export async function POST(request: Request) {
   try {
     const body = await request.json()
@@ -52,9 +78,8 @@ export async function POST(request: Request) {
       holidayDates
     )
 
-    // 3. Sipariş numarası üret (Örn: DB-849201)
-    const randomCode = Math.floor(100000 + Math.random() * 900000)
-    const orderNumber = `DB-${randomCode}`
+    // 3. Ardışık sipariş numarası üret (Örn: DB-10001)
+    const orderNumber = await generateSequentialOrderNumber(supabase)
 
     // 4. Siparişi orders tablosuna kaydet
     const { data: createdOrder, error: orderError } = await supabase

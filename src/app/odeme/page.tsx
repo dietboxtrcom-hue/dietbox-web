@@ -13,6 +13,12 @@ import {
   getDeliveryCountdownInfo,
   generateDeliverySchedule,
 } from '@/lib/calendar-engine'
+import {
+  CartItem,
+  getCartItems,
+  removeCartItem,
+  clearCart,
+} from '@/lib/cart-storage'
 import { DeliveryScheduleType } from '@/types/database'
 import {
   Calendar,
@@ -24,13 +30,20 @@ import {
   ArrowLeft,
   Truck,
   UserCheck,
+  UserPlus,
+  LogIn,
+  Sparkles,
+  Lock,
   Info,
+  Trash2,
+  Plus,
   X,
 } from 'lucide-react'
 import PineappleIcon from '@/components/PineappleIcon'
 
 export default function CheckoutPage() {
-  const [draft, setDraft] = useState<any>(null)
+  const [cartItems, setCartItems] = useState<CartItem[]>([])
+  const [cartLoaded, setCartLoaded] = useState(false)
   const [blockedDates, setBlockedDates] = useState<string[]>([])
   const [minPrepDays, setMinPrepDays] = useState<number>(2)
   const [loggedUserId, setLoggedUserId] = useState<string | null>(null)
@@ -63,6 +76,10 @@ export default function CheckoutPage() {
   const [email, setEmail] = useState('')
   const [fullAddress, setFullAddress] = useState('')
 
+  // Misafir siparişinde tek tıkla üyelik oluşturma
+  const [createAccountOnCheckout, setCreateAccountOnCheckout] = useState(false)
+  const [accountPassword, setAccountPassword] = useState('')
+
   // Teslimat Günleri & Takvim State
   const [scheduleType, setScheduleType] = useState<DeliveryScheduleType>('every_day_sat_double')
   const [startDate, setStartDate] = useState<string>('')
@@ -72,22 +89,29 @@ export default function CheckoutPage() {
   const [weightKg, setWeightKg] = useState('')
   const [orderNote, setOrderNote] = useState('')
 
-  // Fatura Türü
+  // Fatura Türü & Farklı Fatura Adresi
   const [invoiceType, setInvoiceType] = useState<'individual' | 'corporate'>('individual')
   const [tcNo, setTcNo] = useState('')
   const [companyName, setCompanyName] = useState('')
   const [taxOffice, setTaxOffice] = useState('')
   const [taxNo, setTaxNo] = useState('')
+  const [billingAddressDifferent, setBillingAddressDifferent] = useState(false)
+  const [billingCity, setBillingCity] = useState('İstanbul')
+  const [billingDistrict, setBillingDistrict] = useState('')
+  const [billingAddress, setBillingAddress] = useState('')
 
   // Ödeme Yöntemi & PayTR iFrame
   const [paymentMethod, setPaymentMethod] = useState<'ziraat' | 'paytr' | 'iyzico' | 'eft'>('paytr')
   const [paytrIframeToken, setPaytrIframeToken] = useState<string | null>(null)
   const [submitting, setSubmitting] = useState(false)
-  const [completedOrder, setCompletedOrder] = useState<{
-    orderNumber: string
-    estimatedEndDate: string
-    totalDeliveryDays: number
-  } | null>(null)
+  const [completedOrders, setCompletedOrders] = useState<
+    {
+      orderNumber: string
+      packageTitle: string
+      estimatedEndDate: string
+      totalDeliveryDays: number
+    }[]
+  >([])
 
   useEffect(() => {
     setMounted(true)
@@ -96,14 +120,13 @@ export default function CheckoutPage() {
   }, [])
 
   useEffect(() => {
-    const saved = sessionStorage.getItem('dietbox_checkout_draft')
-    let parsedDraft: any = null
-    if (saved) {
-      parsedDraft = JSON.parse(saved)
-      setDraft(parsedDraft)
-      if (parsedDraft.prefillHeight) setHeightCm(parsedDraft.prefillHeight)
-      if (parsedDraft.prefillWeight) setWeightKg(parsedDraft.prefillWeight)
-    }
+    const items = getCartItems()
+    setCartItems(items)
+    setCartLoaded(true)
+
+    const primaryDraft = items[0] || null
+    if (primaryDraft?.prefillHeight) setHeightCm(primaryDraft.prefillHeight)
+    if (primaryDraft?.prefillWeight) setWeightKg(primaryDraft.prefillWeight)
 
     const fetchInitialData = async () => {
       const supabase = createClient()
@@ -154,8 +177,8 @@ export default function CheckoutPage() {
           setPhone(prof?.phone || u.user_metadata?.phone || '')
         }
         if (prof?.full_address) setFullAddress(prof.full_address)
-        if (prof?.height_cm && !parsedDraft?.prefillHeight) setHeightCm(String(prof.height_cm))
-        if (prof?.weight_kg && !parsedDraft?.prefillWeight) setWeightKg(String(prof.weight_kg))
+        if (prof?.height_cm && !primaryDraft?.prefillHeight) setHeightCm(String(prof.height_cm))
+        if (prof?.weight_kg && !primaryDraft?.prefillWeight) setWeightKg(String(prof.weight_kg))
         if (prof?.allergies) setOrderNote(prof.allergies)
 
         if (prof?.invoice_type === 'corporate') setInvoiceType('corporate')
@@ -170,6 +193,33 @@ export default function CheckoutPage() {
 
     fetchInitialData()
   }, [])
+
+  const primaryItem = cartItems[0] || null
+
+  const totals = useMemo(() => {
+    return cartItems.reduce(
+      (acc, item) => {
+        acc.packageSubtotal += Number(item.priceBreakdown?.packageSubtotal || 0)
+        acc.customizationTotal += Number(item.priceBreakdown?.customizationTotal || 0)
+        acc.logisticsFeeTotal += Number(item.priceBreakdown?.logisticsFeeTotal || 0)
+        acc.addonsTotal += Number(item.priceBreakdown?.addonsTotal || 0)
+        acc.grandTotal += Number(item.priceBreakdown?.grandTotal || 0)
+        return acc
+      },
+      {
+        packageSubtotal: 0,
+        customizationTotal: 0,
+        logisticsFeeTotal: 0,
+        addonsTotal: 0,
+        grandTotal: 0,
+      }
+    )
+  }, [cartItems])
+
+  const handleRemoveCartItem = (cartItemId: string) => {
+    const next = removeCartItem(cartItemId)
+    setCartItems(next)
+  }
 
   const countdown = useMemo(
     () => getDeliveryCountdownInfo(minPrepDays, blockedDates, nowTick),
@@ -216,7 +266,6 @@ export default function CheckoutPage() {
     return days
   }, [minPrepDays, blockedDates, hourBucket, allowSundayStart])
 
-  // Saat 12:00 geçişinde veya teslimat planı değiştiğinde seçili tarih kapandıysa otomatik kaydır
   useEffect(() => {
     if (!startDate) return
     const latestEarliest = format(
@@ -242,16 +291,20 @@ export default function CheckoutPage() {
     return format(subDays(parseISO(startDate), 1), 'd MMMM EEEE', { locale: tr })
   }, [isSundaySelected, startDate])
 
-  const deliveryPreview = useMemo(() => {
-    if (!startDate || !draft) return null
-    return generateDeliverySchedule(startDate, draft.durationDays, scheduleType, blockedDates)
-  }, [startDate, draft, scheduleType, blockedDates])
+  const deliveryPreviews = useMemo(() => {
+    if (!startDate || cartItems.length === 0) return []
+    return cartItems.map((item) => ({
+      cartItemId: item.cartItemId,
+      packageTitle: item.packageTitle,
+      durationDays: item.durationDays,
+      schedule: generateDeliverySchedule(startDate, item.durationDays, scheduleType, blockedDates),
+    }))
+  }, [startDate, cartItems, scheduleType, blockedDates])
 
   const handleSubmitOrder = async (e: React.FormEvent) => {
     e.preventDefault()
-    if (!draft || !startDate) return
+    if (cartItems.length === 0 || !startDate) return
 
-    // Son saniye 12:00 kesim saati güvenlik kontrolü
     const latestEarliest = format(
       getEarliestStartDate(minPrepDays, blockedDates, new Date()),
       'yyyy-MM-dd'
@@ -264,76 +317,147 @@ export default function CheckoutPage() {
       return
     }
 
+    if (!loggedUserId && createAccountOnCheckout && accountPassword.trim().length < 6) {
+      alert('Üyelik oluşturmak için en az 6 karakterli bir şifre belirleyin.')
+      return
+    }
+
     setSubmitting(true)
     try {
       const fullName = `${firstName} ${lastName}`.trim()
+      let activeUserId = loggedUserId
 
-      const res = await fetch('/api/orders', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          userId: loggedUserId,
-          customerName: fullName,
-          customerPhone: phone,
-          customerEmail: email,
-          cityName: draft.cityName,
-          districtName: draft.districtName,
-          neighborhoodId: draft.neighborhoodId,
-          neighborhoodName: draft.neighborhoodName,
-          fullAddress,
-          packageId: draft.packageId,
-          packageTitle: draft.packageTitle,
-          durationDays: draft.durationDays,
-          deliveryScheduleType: scheduleType,
-          startDate,
-          packageSubtotal: draft.priceBreakdown.packageSubtotal,
-          logisticsFeeTotal: draft.priceBreakdown.logisticsFeeTotal,
-          addonsTotal: draft.priceBreakdown.addonsTotal,
-          grandTotal: draft.priceBreakdown.grandTotal,
-          paymentMethod,
-          heightCm,
-          weightKg,
-          orderNote,
-          invoiceType,
-          invoiceDetails:
-            invoiceType === 'individual' ? { tcNo } : { companyName, taxOffice, taxNo },
-        }),
-      })
-
-      const data = await res.json()
-      if (!res.ok) {
-        alert(data.error || 'Sipariş oluşturulurken bir hata oluştu.')
-        setSubmitting(false)
-        return
+      if (!activeUserId && createAccountOnCheckout) {
+        const supabase = createClient()
+        const { data: signUpData, error: signUpErr } = await supabase.auth.signUp({
+          email,
+          password: accountPassword.trim(),
+          options: {
+            data: { full_name: fullName, phone },
+          },
+        })
+        if (signUpErr) {
+          alert(
+            `Üyelik oluşturulamadı: ${signUpErr.message}\nBu e-posta zaten kayıtlıysa üstten Giriş Yapabilir veya üyelik kutucuğunu kapatarak devam edebilirsiniz.`
+          )
+          setSubmitting(false)
+          return
+        }
+        if (signUpData?.user) {
+          activeUserId = signUpData.user.id
+          setLoggedUserId(activeUserId)
+          try {
+            await fetch('/api/mail/welcome', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ fullName, email, phone }),
+            })
+          } catch {
+            // Mail hatası siparişi engellemesin
+          }
+        }
       }
 
-      if (loggedUserId) {
+      const invoiceDetailsPayload = {
+        ...(invoiceType === 'individual' ? { tcNo } : { companyName, taxOffice, taxNo }),
+        billingAddressDifferent,
+        ...(billingAddressDifferent
+          ? {
+              billingCity: billingCity.trim(),
+              billingDistrict: billingDistrict.trim(),
+              billingAddress: billingAddress.trim(),
+            }
+          : {}),
+      }
+
+      const createdResults: {
+        orderNumber: string
+        packageTitle: string
+        estimatedEndDate: string
+        totalDeliveryDays: number
+      }[] = []
+
+      // Sepetteki her paket için sipariş & sevkiyat takvimi oluştur
+      for (const item of cartItems) {
+        const res = await fetch('/api/orders', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            userId: activeUserId,
+            customerName: fullName,
+            customerPhone: phone,
+            customerEmail: email,
+            cityName: item.cityName,
+            districtName: item.districtName,
+            neighborhoodId: item.neighborhoodId,
+            neighborhoodName: item.neighborhoodName,
+            fullAddress,
+            packageId: item.packageId,
+            packageTitle: item.packageTitle,
+            durationDays: item.durationDays,
+            deliveryScheduleType: scheduleType,
+            startDate,
+            packageSubtotal: item.priceBreakdown.packageSubtotal,
+            logisticsFeeTotal: item.priceBreakdown.logisticsFeeTotal,
+            addonsTotal: item.priceBreakdown.addonsTotal,
+            grandTotal: item.priceBreakdown.grandTotal,
+            paymentMethod,
+            heightCm,
+            weightKg,
+            orderNote,
+            invoiceType,
+            invoiceDetails: invoiceDetailsPayload,
+          }),
+        })
+
+        const data = await res.json()
+        if (!res.ok) {
+          alert(data.error || 'Sipariş oluşturulurken bir hata oluştu.')
+          setSubmitting(false)
+          return
+        }
+
+        createdResults.push({
+          orderNumber: data.orderNumber,
+          packageTitle: item.packageTitle,
+          estimatedEndDate: data.estimatedEndDate,
+          totalDeliveryDays: data.totalDeliveryDays,
+        })
+      }
+
+      if (activeUserId && primaryItem) {
         try {
           const supabase = createClient()
-          let matchedDistrictId: number | null = draft.districtId ? Number(draft.districtId) : null
-          const matchedCityId: number | null = draft.cityId ? Number(draft.cityId) : null
+          let matchedDistrictId: number | null = primaryItem.districtId
+            ? Number(primaryItem.districtId)
+            : null
+          const matchedCityId: number | null = primaryItem.cityId
+            ? Number(primaryItem.cityId)
+            : null
 
-          if (draft.neighborhoodId && !matchedDistrictId) {
+          if (primaryItem.neighborhoodId && !matchedDistrictId) {
             const { data: nRow } = await supabase
               .from('neighborhoods')
               .select('district_id')
-              .eq('id', draft.neighborhoodId)
+              .eq('id', primaryItem.neighborhoodId)
               .single()
             if (nRow?.district_id) matchedDistrictId = nRow.district_id
           }
 
           await supabase.from('profiles').upsert(
             {
-              id: loggedUserId,
+              id: activeUserId,
               full_name: fullName,
               email,
               phone,
-              city: draft.cityName || 'İstanbul',
+              city: primaryItem.cityName || 'İstanbul',
               city_id: matchedCityId || 1,
-              district: draft.districtName || '',
+              district: primaryItem.districtName || '',
               district_id: matchedDistrictId,
-              neighborhood: draft.neighborhoodName || '',
-              neighborhood_id: draft.neighborhoodId ? Number(draft.neighborhoodId) : null,
+              neighborhood: primaryItem.neighborhoodName || '',
+              neighborhood_id: primaryItem.neighborhoodId
+                ? Number(primaryItem.neighborhoodId)
+                : null,
               full_address: fullAddress,
               height_cm: heightCm ? Number(heightCm) : null,
               weight_kg: weightKg ? Number(weightKg) : null,
@@ -352,14 +476,14 @@ export default function CheckoutPage() {
             const { count } = await supabase
               .from('weight_logs')
               .select('id', { count: 'exact', head: true })
-              .eq('user_id', loggedUserId)
+              .eq('user_id', activeUserId)
 
             if (!count || count === 0) {
               await supabase.from('weight_logs').insert({
-                user_id: loggedUserId,
+                user_id: activeUserId,
                 weight_kg: wNum,
                 measured_at: new Date().toISOString().slice(0, 10),
-                note: `İlk paket başlangıç kilosu (${draft.packageTitle})`,
+                note: `İlk paket başlangıç kilosu (${primaryItem.packageTitle})`,
               })
             }
           }
@@ -368,21 +492,23 @@ export default function CheckoutPage() {
         }
       }
 
-      sessionStorage.removeItem('dietbox_checkout_draft')
+      clearCart()
+      setCartItems([])
 
       if (paymentMethod === 'paytr') {
+        const combinedTitle = cartItems.map((i) => i.packageTitle).join(' + ')
         const payRes = await fetch('/api/paytr/token', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            orderNumber: data.orderNumber,
+            orderNumber: createdResults[0].orderNumber,
             email,
-            grandTotal: draft.priceBreakdown.grandTotal,
+            grandTotal: totals.grandTotal,
             customerName: fullName,
             fullAddress,
             phone,
-            packageTitle: draft.packageTitle,
-            quantity: draft.quantity || 1,
+            packageTitle: combinedTitle.slice(0, 150),
+            quantity: 1,
           }),
         })
         const payData = await payRes.json()
@@ -396,11 +522,7 @@ export default function CheckoutPage() {
         return
       }
 
-      setCompletedOrder({
-        orderNumber: data.orderNumber,
-        estimatedEndDate: data.estimatedEndDate,
-        totalDeliveryDays: data.totalDeliveryDays,
-      })
+      setCompletedOrders(createdResults)
     } catch {
       alert('Bağlantı hatası oluştu.')
     } finally {
@@ -408,7 +530,7 @@ export default function CheckoutPage() {
     }
   }
 
-  if (completedOrder) {
+  if (completedOrders.length > 0) {
     return (
       <main className="min-h-screen bg-slate-50 py-16 px-4">
         <div className="max-w-xl mx-auto bg-white rounded-3xl p-8 border border-emerald-200 shadow-xl text-center space-y-6">
@@ -417,50 +539,66 @@ export default function CheckoutPage() {
           </div>
           <div className="space-y-2">
             <span className="text-xs font-bold uppercase tracking-wider text-emerald-700 bg-emerald-50 px-3 py-1 rounded-full">
-              Siparişiniz Onaylandı
+              {completedOrders.length > 1
+                ? `${completedOrders.length} Siparişiniz Onaylandı`
+                : 'Siparişiniz Onaylandı'}
             </span>
             <h1 className="text-2xl font-extrabold text-slate-900">Teşekkürler, {firstName}!</h1>
             <p className="text-sm text-slate-600">
-              Sipariş numaranız: <strong className="text-slate-900">{completedOrder.orderNumber}</strong>.
               Onay e-postası adresinize gönderilmiştir.
             </p>
           </div>
 
-          <div className="bg-slate-50 rounded-2xl p-5 border border-slate-200 text-left space-y-2 text-sm">
-            <div className="flex justify-between">
-              <span className="text-slate-500">Paket Başlangıç Tarihi:</span>
-              <span className="font-bold text-slate-900">{startDate}</span>
-            </div>
-            {isSundaySelected && (
-              <div className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
-                Pazar gününün ilk paketi <strong>{sundayDeliverySatLabel}</strong> sabahı teslim edilecektir.
+          <div className="space-y-3 text-left">
+            {completedOrders.map((ord) => (
+              <div
+                key={ord.orderNumber}
+                className="bg-slate-50 rounded-2xl p-4 border border-slate-200 space-y-1.5 text-sm"
+              >
+                <div className="flex justify-between items-center gap-2">
+                  <span className="text-slate-500 text-xs">Sipariş No:</span>
+                  <strong className="text-slate-900">{ord.orderNumber}</strong>
+                </div>
+                <p className="text-xs font-bold text-emerald-800">{ord.packageTitle}</p>
+                <div className="flex justify-between text-xs pt-1 border-t border-slate-200">
+                  <span className="text-slate-500">Başlangıç / Bitiş:</span>
+                  <span className="font-bold text-slate-900">
+                    {startDate} &rarr; {ord.estimatedEndDate} ({ord.totalDeliveryDays} Gün)
+                  </span>
+                </div>
               </div>
-            )}
-            <div className="flex justify-between">
-              <span className="text-slate-500">Son Teslimat (Bitiş) Tarihi:</span>
-              <span className="font-bold text-emerald-700">{completedOrder.estimatedEndDate}</span>
-            </div>
-            <div className="flex justify-between">
-              <span className="text-slate-500">Toplam Kurye Teslimat Günü:</span>
-              <span className="font-bold text-slate-900">{completedOrder.totalDeliveryDays} Gün</span>
-            </div>
+            ))}
           </div>
 
-          {paymentMethod === 'eft' && Array.isArray(posConfig.bank_accounts) && posConfig.bank_accounts.length > 0 && (
-            <div className="bg-emerald-50/60 border border-emerald-200 rounded-2xl p-4 text-left space-y-3 text-xs">
-              <strong className="text-slate-900 block">Havale / EFT Hesap Bilgileri:</strong>
-              {posConfig.bank_accounts.map((acc: any, idx: number) => (
-                <div key={acc.id || idx} className="bg-white p-3 rounded-xl border border-slate-200 space-y-0.5">
-                  <p className="font-extrabold text-slate-900">{acc.bank_name}</p>
-                  <p className="text-slate-600">{acc.account_name}</p>
-                  <p className="font-mono font-bold text-emerald-700">{acc.iban}</p>
-                </div>
-              ))}
-              {posConfig.bank_transfer_instructions && (
-                <p className="text-slate-600 leading-relaxed">{posConfig.bank_transfer_instructions}</p>
-              )}
+          {isSundaySelected && (
+            <div className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2 text-left">
+              Pazar gününün ilk paketi <strong>{sundayDeliverySatLabel}</strong> sabahı teslim
+              edilecektir.
             </div>
           )}
+
+          {paymentMethod === 'eft' &&
+            Array.isArray(posConfig.bank_accounts) &&
+            posConfig.bank_accounts.length > 0 && (
+              <div className="bg-emerald-50/60 border border-emerald-200 rounded-2xl p-4 text-left space-y-3 text-xs">
+                <strong className="text-slate-900 block">Havale / EFT Hesap Bilgileri:</strong>
+                {posConfig.bank_accounts.map((acc: any, idx: number) => (
+                  <div
+                    key={acc.id || idx}
+                    className="bg-white p-3 rounded-xl border border-slate-200 space-y-0.5"
+                  >
+                    <p className="font-extrabold text-slate-900">{acc.bank_name}</p>
+                    <p className="text-slate-600">{acc.account_name}</p>
+                    <p className="font-mono font-bold text-emerald-700">{acc.iban}</p>
+                  </div>
+                ))}
+                {posConfig.bank_transfer_instructions && (
+                  <p className="text-slate-600 leading-relaxed">
+                    {posConfig.bank_transfer_instructions}
+                  </p>
+                )}
+              </div>
+            )}
 
           <div className="flex flex-col sm:flex-row gap-3 pt-2">
             <Link
@@ -481,10 +619,12 @@ export default function CheckoutPage() {
     )
   }
 
-  if (!draft) {
+  if (cartLoaded && cartItems.length === 0) {
     return (
       <main className="min-h-screen bg-slate-50 py-20 px-4 text-center space-y-4">
-        <p className="text-slate-600 font-medium">Sepetinizde henüz seçilmiş bir diyet paketi bulunmuyor.</p>
+        <p className="text-slate-600 font-medium">
+          Sepetinizde henüz seçilmiş bir diyet paketi bulunmuyor.
+        </p>
         <Link
           href="/paketler"
           className="inline-flex items-center gap-2 bg-[#51a885] text-white font-semibold px-5 py-2.5 rounded-xl text-sm"
@@ -492,6 +632,14 @@ export default function CheckoutPage() {
           <ArrowLeft className="w-4 h-4" />
           Paketleri İncele
         </Link>
+      </main>
+    )
+  }
+
+  if (!cartLoaded || !primaryItem) {
+    return (
+      <main className="min-h-screen bg-slate-50 py-20 px-4 text-center text-slate-500 text-sm">
+        Sepetiniz yükleniyor...
       </main>
     )
   }
@@ -522,14 +670,14 @@ export default function CheckoutPage() {
         </div>
       )}
 
-      <div className="max-w-6xl mx-auto space-y-8">
+      <div className="max-w-6xl mx-auto space-y-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <Link
-            href={`/paketler/${draft.packageSlug}`}
+            href="/paketler"
             className="inline-flex items-center gap-2 text-sm font-medium text-slate-600 hover:text-emerald-600"
           >
             <ArrowLeft className="w-4 h-4" />
-            Paket Seçimine Geri Dön
+            Paketlere Dön / Yeni Paket Ekle
           </Link>
 
           {autoFilled && (
@@ -539,6 +687,44 @@ export default function CheckoutPage() {
             </span>
           )}
         </div>
+
+        {/* ÜYE OL / GİRİŞ YAP / MİSAFİR DEVAM ET AVANTAJ KARTI */}
+        {!loggedUserId && (
+          <div className="bg-gradient-to-r from-[#0d1f18] via-[#132c22] to-[#0d1f18] text-white rounded-3xl p-5 sm:p-6 shadow-lg border border-emerald-900/40 flex flex-col lg:flex-row lg:items-center justify-between gap-5">
+            <div className="space-y-2 max-w-2xl">
+              <span className="inline-flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wider text-[#eab130]">
+                <Sparkles className="w-3.5 h-3.5" />
+                Üyelik Avantajları
+              </span>
+              <h2 className="text-base sm:text-lg font-extrabold">
+                Üye olarak devam edin veya misafir olarak hızlıca siparişinizi tamamlayın
+              </h2>
+              <p className="text-xs text-white/80 leading-relaxed">
+                Ücretsiz DietBox üyeliği ile <strong>tek tıkla gün dondurma</strong>,{' '}
+                <strong>online adres değişikliği</strong>,{' '}
+                <strong>VKİ &amp; kilo gelişim grafiği</strong>, kayıtlı adres/fatura kolaylığı ve{' '}
+                <strong>üyelere özel kampanyalardan</strong> yararlanabilirsiniz.
+              </p>
+            </div>
+
+            <div className="flex flex-wrap sm:flex-nowrap items-center gap-2.5 shrink-0">
+              <Link
+                href="/giris?redirect=/odeme"
+                className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 bg-white text-[#0d1f18] hover:bg-slate-100 font-bold text-xs px-4 py-3 rounded-xl transition"
+              >
+                <LogIn className="w-4 h-4" />
+                Giriş Yap
+              </Link>
+              <Link
+                href="/giris?mode=register&redirect=/odeme"
+                className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 bg-[#51a885] hover:bg-[#3f8d6d] text-white font-bold text-xs px-4 py-3 rounded-xl transition"
+              >
+                <UserPlus className="w-4 h-4" />
+                Hızlı Üye Ol
+              </Link>
+            </div>
+          </div>
+        )}
 
         <form onSubmit={handleSubmitOrder} className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
           {/* SOL SÜTUN */}
@@ -650,7 +836,6 @@ export default function CheckoutPage() {
                 </div>
               </div>
 
-              {/* PAZAR BAŞLANGIÇ SEÇİLDİĞİNDE CUMARTESİ TESLİMAT UYARISI */}
               {isSundaySelected && (
                 <div className="bg-amber-50 border border-amber-300 rounded-xl p-3.5 flex items-start gap-2.5 text-xs text-amber-950">
                   <Info className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
@@ -680,26 +865,42 @@ export default function CheckoutPage() {
                 </select>
               </div>
 
-              {deliveryPreview && (
-                <div className="bg-emerald-50/80 border border-emerald-200 rounded-xl p-4 flex flex-wrap items-center justify-between gap-3 text-xs text-emerald-950">
-                  <div className="flex items-center gap-2">
-                    <PineappleIcon className="w-4 h-4" />
-                    <span>
-                      <strong>{draft.durationDays} Günlük</strong> paketiniz{' '}
-                      <strong>{startDate}</strong> tarihinde başlayıp{' '}
-                      <strong>{deliveryPreview.estimatedEndDate}</strong> tarihinde tamamlanacaktır.
-                    </span>
-                  </div>
-                  <span className="bg-emerald-600 text-white font-bold px-2.5 py-1 rounded-md">
-                    {deliveryPreview.deliveries.length} Sevkiyat Günü
-                  </span>
+              {deliveryPreviews.length > 0 && (
+                <div className="space-y-2">
+                  {deliveryPreviews.map((pv) => (
+                    <div
+                      key={pv.cartItemId}
+                      className="bg-emerald-50/80 border border-emerald-200 rounded-xl p-3.5 flex flex-wrap items-center justify-between gap-3 text-xs text-emerald-950"
+                    >
+                      <div className="flex items-center gap-2">
+                        <PineappleIcon className="w-4 h-4 shrink-0" />
+                        <span>
+                          <strong>{pv.durationDays} Günlük</strong> paket ({pv.packageTitle.split('(')[0].trim()}){' '}
+                          <strong>{startDate}</strong> tarihinde başlayıp{' '}
+                          <strong>{pv.schedule.estimatedEndDate}</strong> tarihinde tamamlanacaktır.
+                        </span>
+                      </div>
+                      <span className="bg-emerald-600 text-white font-bold px-2.5 py-1 rounded-md shrink-0">
+                        {pv.schedule.deliveries.length} Sevkiyat Günü
+                      </span>
+                    </div>
+                  ))}
                 </div>
               )}
             </div>
 
             {/* 2. KİŞİSEL BİLGİLER, ADRES VE BOY/KİLO */}
             <div className="bg-white rounded-2xl p-6 border border-slate-200 shadow-sm space-y-4">
-              <h2 className="text-lg font-extrabold text-slate-900">Teslimat ve Kişisel Bilgiler</h2>
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="text-lg font-extrabold text-slate-900">
+                  Teslimat ve Kişisel Bilgiler
+                </h2>
+                {!loggedUserId && (
+                  <span className="text-[11px] font-semibold text-slate-500 bg-slate-100 px-2.5 py-1 rounded-full">
+                    Misafir Siparişi
+                  </span>
+                )}
+              </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
@@ -757,10 +958,14 @@ export default function CheckoutPage() {
                 <span className="text-slate-600">
                   Seçilen Sevkiyat Bölgesi:{' '}
                   <strong className="text-slate-900">
-                    {draft.cityName} / {draft.side} / {draft.districtName} / {draft.neighborhoodName}
+                    {primaryItem.cityName} / {primaryItem.side} / {primaryItem.districtName} /{' '}
+                    {primaryItem.neighborhoodName}
                   </strong>
                 </span>
-                <Link href={`/paketler/${draft.packageSlug}`} className="text-emerald-600 font-bold hover:underline">
+                <Link
+                  href={`/paketler/${primaryItem.packageSlug}`}
+                  className="text-emerald-600 font-bold hover:underline"
+                >
                   Değiştir
                 </Link>
               </div>
@@ -817,9 +1022,42 @@ export default function CheckoutPage() {
                   className="w-full border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm"
                 />
               </div>
+
+              {/* TEK TIKLA HIZLI ÜYELİK KUTUCUĞU */}
+              {!loggedUserId && (
+                <div className="bg-emerald-50/70 border border-emerald-200 rounded-2xl p-4 space-y-3">
+                  <label className="flex items-start gap-2.5 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={createAccountOnCheckout}
+                      onChange={(e) => setCreateAccountOnCheckout(e.target.checked)}
+                      className="mt-0.5 w-4 h-4 accent-[#51a885] cursor-pointer"
+                    />
+                    <span className="text-xs text-slate-800 leading-relaxed">
+                      <strong>Bu bilgilerle ücretsiz DietBox hesabım oluşturulsun</strong> (Gün
+                      dondurma, adres değişikliği, kilo grafiği ve üyelere özel kampanyalar için)
+                    </span>
+                  </label>
+
+                  {createAccountOnCheckout && (
+                    <div className="relative pl-6">
+                      <Lock className="w-4 h-4 text-slate-400 absolute left-9 top-3" />
+                      <input
+                        type="password"
+                        required
+                        minLength={6}
+                        placeholder="Hesabınız için şifre belirleyin (En az 6 karakter)"
+                        value={accountPassword}
+                        onChange={(e) => setAccountPassword(e.target.value)}
+                        className="w-full border border-emerald-300 bg-white rounded-xl pl-9 pr-3.5 py-2.5 text-xs"
+                      />
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
 
-            {/* 3. FATURA BİLGİLERİ */}
+            {/* 3. FATURA BİLGİLERİ & FARKLI FATURA ADRESİ */}
             <div className="bg-white rounded-2xl p-6 border border-slate-200 shadow-sm space-y-4">
               <h2 className="text-lg font-extrabold text-slate-900">Fatura Bilgileri</h2>
               <div>
@@ -878,56 +1116,141 @@ export default function CheckoutPage() {
                   />
                 </div>
               )}
+
+              {/* FARKLI FATURA ADRESİ SEÇENEĞİ */}
+              <div className="pt-2 border-t border-slate-100 space-y-3">
+                <label className="flex items-center gap-2.5 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={billingAddressDifferent}
+                    onChange={(e) => setBillingAddressDifferent(e.target.checked)}
+                    className="w-4 h-4 accent-[#51a885] cursor-pointer"
+                  />
+                  <span className="text-xs font-bold text-slate-700">
+                    Fatura adresim teslimat adresimden farklı
+                  </span>
+                </label>
+
+                {billingAddressDifferent && (
+                  <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-3">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-700 mb-1">
+                          Fatura İli <span className="text-red-500">*</span>
+                        </label>
+                        <input
+                          type="text"
+                          required
+                          placeholder="Örn: İstanbul"
+                          value={billingCity}
+                          onChange={(e) => setBillingCity(e.target.value)}
+                          className="w-full border border-slate-300 bg-white rounded-xl px-3.5 py-2 text-sm"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-700 mb-1">
+                          Fatura İlçesi <span className="text-red-500">*</span>
+                        </label>
+                        <input
+                          type="text"
+                          required
+                          placeholder="Örn: Kadıköy"
+                          value={billingDistrict}
+                          onChange={(e) => setBillingDistrict(e.target.value)}
+                          className="w-full border border-slate-300 bg-white rounded-xl px-3.5 py-2 text-sm"
+                        />
+                      </div>
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">
+                        Açık Fatura Adresi <span className="text-red-500">*</span>
+                      </label>
+                      <textarea
+                        rows={2}
+                        required
+                        placeholder="Mahalle, cadde, sokak, bina ve daire bilgileri..."
+                        value={billingAddress}
+                        onChange={(e) => setBillingAddress(e.target.value)}
+                        className="w-full border border-slate-300 bg-white rounded-xl px-3.5 py-2 text-sm"
+                      />
+                    </div>
+                  </div>
+                )}
+              </div>
             </div>
           </div>
 
-          {/* SAĞ SÜTUN: SİPARİŞ ÖZETİ */}
+          {/* SAĞ SÜTUN: ÇOKLU SEPET & SİPARİŞ ÖZETİ */}
           <div className="lg:col-span-5 space-y-6 lg:sticky lg:top-8">
             <div className="bg-white rounded-2xl p-6 border border-slate-200 shadow-lg space-y-5">
-              <h3 className="text-lg font-extrabold text-slate-900 border-b border-slate-100 pb-3">
-                SİPARİŞİNİZ
-              </h3>
+              <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+                <h3 className="text-lg font-extrabold text-slate-900">
+                  SEPETİNİZ ({cartItems.length} Paket)
+                </h3>
+                <Link
+                  href="/paketler"
+                  className="inline-flex items-center gap-1 text-xs font-bold text-emerald-700 hover:underline"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  Paket Ekle
+                </Link>
+              </div>
 
               <div className="space-y-3 text-sm">
-                <div className="flex justify-between items-start gap-4">
-                  <div>
-                    <p className="font-bold text-slate-900">
-                      {draft.packageTitle} × {draft.quantity}
-                    </p>
-                    <p className="text-xs text-slate-500 mt-0.5">
-                      Bölge: {draft.districtName} / {draft.neighborhoodName}
-                    </p>
-                  </div>
-                  <span className="font-bold text-slate-900">
-                    {formatTRY(draft.priceBreakdown.packageSubtotal)}
-                  </span>
-                </div>
-
-                {draft.priceBreakdown.customizationTotal !== undefined &&
-                  draft.priceBreakdown.customizationTotal !== 0 && (
-                    <div className="flex justify-between text-xs text-slate-600 pt-2 border-t border-slate-100">
-                      <span>Paket Özelleştirme (Laktozsuz / Öğün Tercihi):</span>
-                      <span className="font-semibold text-slate-900">
-                        {draft.priceBreakdown.customizationTotal > 0 ? '+' : ''}
-                        {formatTRY(draft.priceBreakdown.customizationTotal)}
+                {cartItems.map((item) => (
+                  <div
+                    key={item.cartItemId}
+                    className="bg-slate-50 border border-slate-200 rounded-xl p-3.5 space-y-1.5"
+                  >
+                    <div className="flex justify-between items-start gap-2">
+                      <div className="min-w-0">
+                        <p className="font-bold text-slate-900 text-xs sm:text-sm leading-snug">
+                          {item.packageTitle} × {item.quantity}
+                        </p>
+                        <p className="text-[11px] text-slate-500 mt-0.5">
+                          Bölge: {item.districtName} / {item.neighborhoodName}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveCartItem(item.cartItemId)}
+                        title="Sepetten Çıkar"
+                        className="p-1.5 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 transition cursor-pointer shrink-0"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
+                    <div className="flex justify-between items-center text-xs pt-1 border-t border-slate-200/70">
+                      <span className="text-slate-500">Kalem Toplamı:</span>
+                      <span className="font-extrabold text-slate-900">
+                        {formatTRY(item.priceBreakdown.grandTotal)}
                       </span>
                     </div>
-                  )}
+                  </div>
+                ))}
+
+                {totals.customizationTotal !== 0 && (
+                  <div className="flex justify-between text-xs text-slate-600 pt-2 border-t border-slate-100">
+                    <span>Paket Özelleştirme (Laktozsuz / Öğün Tercihi):</span>
+                    <span className="font-semibold text-slate-900">
+                      {totals.customizationTotal > 0 ? '+' : ''}
+                      {formatTRY(totals.customizationTotal)}
+                    </span>
+                  </div>
+                )}
 
                 <div className="flex justify-between text-xs text-slate-600 pt-2 border-t border-slate-100">
-                  <span>
-                    {draft.districtName} / Mahalle Lojistik Ek Ücreti ({draft.durationDays} Gün):
-                  </span>
+                  <span>Toplam Lojistik Ek Ücreti:</span>
                   <span className="font-semibold text-slate-900">
-                    {formatTRY(draft.priceBreakdown.logisticsFeeTotal)}
+                    {formatTRY(totals.logisticsFeeTotal)}
                   </span>
                 </div>
 
-                {draft.priceBreakdown.addonsTotal > 0 && (
+                {totals.addonsTotal > 0 && (
                   <div className="flex justify-between text-xs text-slate-600">
                     <span>Ekstra Detox / Ara Öğün Ürünleri:</span>
                     <span className="font-semibold text-slate-900">
-                      {formatTRY(draft.priceBreakdown.addonsTotal)}
+                      {formatTRY(totals.addonsTotal)}
                     </span>
                   </div>
                 )}
@@ -940,9 +1263,9 @@ export default function CheckoutPage() {
                 </div>
 
                 <div className="flex justify-between items-baseline pt-3 border-t border-slate-200">
-                  <span className="text-base font-extrabold text-slate-900">Toplam</span>
+                  <span className="text-base font-extrabold text-slate-900">Genel Toplam</span>
                   <span className="text-2xl font-extrabold text-emerald-600">
-                    {formatTRY(draft.priceBreakdown.grandTotal)}
+                    {formatTRY(totals.grandTotal)}
                   </span>
                 </div>
               </div>

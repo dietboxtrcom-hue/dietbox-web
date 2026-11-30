@@ -4,6 +4,7 @@
 import { useState, useEffect } from 'react'
 import Link from 'next/link'
 import { createClient } from '@/lib/supabase/client'
+import { getCartTotalCount } from '@/lib/cart-storage'
 import PineappleIcon from '@/components/PineappleIcon'
 import {
   ChevronDown,
@@ -24,12 +25,20 @@ export default function SiteHeader({ menus, generalSettings }: Props) {
   const [mobileOpen, setMobileOpen] = useState(false)
   const [scrolled, setScrolled] = useState(false)
   const [authUser, setAuthUser] = useState<any>(null)
+  const [cartCount, setCartCount] = useState(0)
 
   const topMenus = (menus || []).filter((m) => !m.parent_id && m.is_active)
 
   useEffect(() => {
     const onScroll = () => setScrolled(window.scrollY > 12)
     window.addEventListener('scroll', onScroll)
+
+    const syncCartBadge = () => {
+      setCartCount(getCartTotalCount())
+    }
+    syncCartBadge()
+    window.addEventListener('dietbox_cart_updated', syncCartBadge)
+    window.addEventListener('storage', syncCartBadge)
 
     const supabase = createClient()
     supabase.auth.getUser().then(({ data }) => {
@@ -42,6 +51,8 @@ export default function SiteHeader({ menus, generalSettings }: Props) {
 
     return () => {
       window.removeEventListener('scroll', onScroll)
+      window.removeEventListener('dietbox_cart_updated', syncCartBadge)
+      window.removeEventListener('storage', syncCartBadge)
       listener.subscription.unsubscribe()
     }
   }, [])
@@ -139,7 +150,7 @@ export default function SiteHeader({ menus, generalSettings }: Props) {
             })}
           </nav>
 
-          {/* Sağ Aksiyon Grubu: Sade, Dengeli ve Şık */}
+          {/* Sağ Aksiyon Grubu */}
           <div className="flex items-center gap-2.5 sm:gap-3">
             <Link
               href="/#kalori-sihirbazi"
@@ -181,10 +192,15 @@ export default function SiteHeader({ menus, generalSettings }: Props) {
 
             <Link
               href="/odeme"
-              className="inline-flex items-center gap-2 bg-[#0d1f18] hover:bg-[#51a885] text-white px-4 sm:px-5 py-2.5 rounded-full text-xs font-bold transition shadow-sm"
+              className="relative inline-flex items-center gap-2 bg-[#0d1f18] hover:bg-[#51a885] text-white px-4 sm:px-5 py-2.5 rounded-full text-xs font-bold transition shadow-sm"
             >
               <ShoppingBag className="w-3.5 h-3.5 text-[#eab130]" />
               <span className="hidden sm:inline">Sepetim</span>
+              {cartCount > 0 && (
+                <span className="min-w-4 h-4 px-1 rounded-full bg-[#eab130] text-slate-950 text-[10px] font-black flex items-center justify-center">
+                  {cartCount}
+                </span>
+              )}
             </Link>
 
             <button
@@ -239,7 +255,7 @@ export default function SiteHeader({ menus, generalSettings }: Props) {
                 onClick={() => setMobileOpen(false)}
                 className="bg-[#0d1f18] text-white font-bold text-xs py-3 rounded-xl text-center"
               >
-                {authUser ? 'Profilim' : 'Google ile Giriş'}
+                {authUser ? 'Profilim' : 'Giriş Yap / Üye Ol'}
               </Link>
             </div>
           </div>
