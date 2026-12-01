@@ -79,7 +79,7 @@ export default function SiteFooter({ generalSettings }: { generalSettings?: any 
       {/* 0. GOOGLE MÜŞTERİ YORUMLARI */}
       {showGoogleReviews && <GoogleReviewsSection generalSettings={generalSettings} />}
 
-      {/* 0.5 DIETBOX TANITIM VİDEOSU (GOOGLE YORUMLARININ ALTINDA) */}
+      {/* 0.5 DIETBOX TANITIM VİDEOSU */}
       {pathname === '/' && <PromoVideoSection />}
 
       {/* 1. GERÇEK LOGOLU KAYAN TEDARİKÇİLERİMİZ BANDI */}
@@ -107,10 +107,7 @@ export default function SiteFooter({ generalSettings }: { generalSettings?: any 
               ✓ Bültenimize başarıyla kayıt oldunuz!
             </div>
           ) : (
-            <form
-              onSubmit={handleNewsletterSubmit}
-              className="flex w-full md:w-auto gap-2.5"
-            >
+            <form onSubmit={handleNewsletterSubmit} className="flex w-full md:w-auto gap-2.5">
               <input
                 type="email"
                 required
@@ -347,22 +344,80 @@ export default function SiteFooter({ generalSettings }: { generalSettings?: any 
           </div>
         </div>
 
-        <div className="max-w-7xl mx-auto pt-6 text-center space-y-1.5 text-xs text-slate-400">
-          <p className="text-slate-300 font-semibold">
-            Mesa Tüketim Maddeleri Gıda İnşaat Enerji San. ve Ticaret Ltd. Şti.
-          </p>
-          <p>{generalSettings?.footer_copyright || 'Diet Box. © 2026. Her Hakkı Saklıdır.'}</p>
-          <p>
-            Web Tasarım{' '}
+        {/* 3.1 FOOTER BİLGİ & PARILDAYAN ELA TEKNOLOJİ İMZASI */}
+        <div className="max-w-7xl mx-auto pt-6 flex flex-col md:flex-row items-center justify-between gap-4 text-xs text-slate-400">
+          <div className="space-y-1 text-center md:text-left">
+            <p className="text-slate-300 font-semibold">
+              Mesa Tüketim Maddeleri Gıda İnşaat Enerji San. ve Ticaret Ltd. Şti.
+            </p>
+            <p>{generalSettings?.footer_copyright || 'Diet Box. © 2026. Her Hakkı Saklıdır.'}</p>
+          </div>
+
+          {/* İNTERAKTİF ELA TEKNOLOJİ WEB IMZASI */}
+          <div className="flex justify-center md:justify-end">
             <a
               href="https://www.eladesign.org"
               target="_blank"
               rel="noreferrer"
-              className="text-[#eab130] font-extrabold hover:underline"
+              className="group relative inline-flex items-center gap-2 px-3 py-1.5 rounded-xl border border-white/5 bg-white/[0.02] hover:bg-white/[0.05] hover:border-white/15 transition-all duration-500 overflow-visible cursor-pointer shadow-sm select-none"
             >
-              Ela Teknoloji
+              {/* Baloncuk/Parçacıkların yukarı uçuşma animasyonu için CSS Stili */}
+              <style>{`
+                @keyframes elaBubbleUp {
+                  0% { transform: translateY(0) scale(0.5); opacity: 0; }
+                  20% { opacity: 0.8; }
+                  80% { opacity: 0.4; }
+                  100% { transform: translateY(-16px) scale(1.1); opacity: 0; }
+                }
+                .ela-bubble {
+                  position: absolute;
+                  border-radius: 50%;
+                  background: #f59e0b; /* kehribar turuncu */
+                  pointer-events: none;
+                  opacity: 0;
+                }
+                .group:hover .ela-bubble-1 { animation: elaBubbleUp 1.2s infinite ease-out; }
+                .group:hover .ela-bubble-2 { animation: elaBubbleUp 1.5s infinite ease-out 0.2s; }
+                .group:hover .ela-bubble-3 { animation: elaBubbleUp 1s infinite ease-out 0.4s; }
+                .group:hover .ela-bubble-4 { animation: elaBubbleUp 1.3s infinite ease-out 0.1s; }
+              `}</style>
+
+              {/* Yukarı Uçuşan Baloncuklar (Hover anında devreye girerler) */}
+              <div className="absolute top-1 left-3 w-10 h-3 overflow-visible pointer-events-none">
+                <span className="ela-bubble ela-bubble-1 left-[2px] w-[3px] h-[3px]" />
+                <span className="ela-bubble ela-bubble-2 left-[12px] w-[4px] h-[4px]" />
+                <span className="ela-bubble ela-bubble-3 left-[7px] w-[2px] h-[2px]" />
+                <span className="ela-bubble ela-bubble-4 left-[15px] w-[3.5px] h-[3.5px]" />
+              </div>
+
+              {/* Marka 'e' Logosu - Default grimsi monokrom, hover'da renkli ve ışıltılı */}
+              <div className="relative w-5.5 h-5.5 flex items-center justify-center shrink-0">
+                {/* sönük olan normal logo görseli */}
+                <img
+                  src="/images/logo/ela-logo-icon.png" // Ela logo ikonu (veya image_15.png)
+                  alt="Ela Icon"
+                  className="w-full h-full object-contain grayscale opacity-60 group-hover:grayscale-0 group-hover:opacity-100 transition-all duration-500 group-hover:scale-105"
+                  onError={(e) => {
+                    // İmaj yüklenmezse diye yedek SVG şeması
+                    e.currentTarget.style.display = 'none';
+                    e.currentTarget.nextElementSibling?.classList.remove('hidden');
+                  }}
+                />
+                {/* fallback vector icon (opsiyonel) */}
+                <div className="hidden absolute inset-0 text-slate-400 group-hover:text-amber-500 font-extrabold text-[15px] flex items-center justify-center italic">e.</div>
+              </div>
+
+              {/* Marka Metinleri */}
+              <div className="text-left flex flex-col justify-center gap-[1px]">
+                <span className="text-[9px] font-medium text-slate-500 tracking-wider transition-colors duration-500 group-hover:text-emerald-400/90 leading-none">
+                  WEB TASARIM &amp; TEKNOLOJİ
+                </span>
+                <span className="text-xs font-bold text-slate-400 transition-colors duration-500 group-hover:text-white group-hover:drop-shadow-[0_0_8px_rgba(234,177,48,0.3)] leading-none flex items-center gap-0.5">
+                  Ela Teknoloji
+                </span>
+              </div>
             </a>
-          </p>
+          </div>
         </div>
       </footer>
 
