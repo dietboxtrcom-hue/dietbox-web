@@ -360,7 +360,7 @@ export default function SiteFooter({ generalSettings }: { generalSettings?: any 
               rel="noreferrer"
               className="text-[#eab130] font-extrabold hover:underline"
             >
-              Ela Design
+              Ela Teknoloji
             </a>
           </p>
         </div>
