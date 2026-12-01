@@ -372,65 +372,75 @@ export default function PackageConfigurator({
     )
   }
 
-  // Günlük özelleştirme farkını ve özet etiketlerini hesapla
-  const { dailyCustomizationDelta, customizationLabels } = useMemo(() => {
-    let delta = 0
-    const labels: string[] = []
+  // Günlük özelleştirme farklarını (Ofis Öğün + Diğer Özelleştirmeler) ayrı ayrı hesapla
+  const { officeDailyDelta, otherDailyDelta, dailyCustomizationDelta, customizationLabels } =
+    useMemo(() => {
+      let officeDelta = 0
+      let otherDelta = 0
+      const labels: string[] = []
 
-    if (isOffice) {
-      const ov = OFFICE_MEAL_VARIANTS.find((v) => v.key === officeVariantKey)
-      if (ov) {
-        delta += ov.dailyDelta
-        labels.push(ov.label)
-      }
-    }
-
-    if (showDietAddonOption) {
-      if (dietAddon === 'lactose_free') {
-        delta += 100
-        labels.push('Laktozsuz')
-      } else if (dietAddon === 'dairy_free') {
-        delta += 130
-        labels.push('Süt Ürünsüz')
-      }
-    }
-
-    if (showMealRemovalOption) {
-      if (!isIntermittentFasting) {
-        if (removedMainMeals.includes('no_breakfast')) {
-          delta -= 100
-          labels.push('Kahvaltısız')
-        }
-        if (removedMainMeals.includes('no_lunch')) {
-          delta -= 100
-          labels.push('Öğlensiz')
-        }
-        if (removedMainMeals.includes('no_dinner')) {
-          delta -= 100
-          labels.push('Akşamsız')
+      if (isOffice) {
+        const ov = OFFICE_MEAL_VARIANTS.find((v) => v.key === officeVariantKey)
+        if (ov) {
+          officeDelta += ov.dailyDelta
+          labels.push(ov.label)
         }
       }
 
-      if (removedSnackOption === 'no_1_snack') {
-        delta -= 35
-        labels.push('1 Ara Öğünsüz')
-      } else if (!isIntermittentFasting && removedSnackOption === 'no_2_snacks') {
-        delta -= 70
-        labels.push('2 Ara Öğünsüz')
+      if (showDietAddonOption) {
+        if (dietAddon === 'lactose_free') {
+          otherDelta += 100
+          labels.push('Laktozsuz')
+        } else if (dietAddon === 'dairy_free') {
+          otherDelta += 130
+          labels.push('Süt Ürünsüz')
+        }
       }
-    }
 
-    return { dailyCustomizationDelta: delta, customizationLabels: labels }
-  }, [
-    isOffice,
-    officeVariantKey,
-    showDietAddonOption,
-    dietAddon,
-    showMealRemovalOption,
-    isIntermittentFasting,
-    removedMainMeals,
-    removedSnackOption,
-  ])
+      if (showMealRemovalOption) {
+        if (!isIntermittentFasting) {
+          if (removedMainMeals.includes('no_breakfast')) {
+            otherDelta -= 100
+            labels.push('Kahvaltısız')
+          }
+          if (removedMainMeals.includes('no_lunch')) {
+            otherDelta -= 100
+            labels.push('Öğlensiz')
+          }
+          if (removedMainMeals.includes('no_dinner')) {
+            otherDelta -= 100
+            labels.push('Akşamsız')
+          }
+        }
+
+        if (removedSnackOption === 'no_1_snack') {
+          otherDelta -= 35
+          labels.push('1 Ara Öğünsüz')
+        } else if (!isIntermittentFasting && removedSnackOption === 'no_2_snacks') {
+          otherDelta -= 70
+          labels.push('2 Ara Öğünsüz')
+        }
+      }
+
+      return {
+        officeDailyDelta: officeDelta,
+        otherDailyDelta: otherDelta,
+        dailyCustomizationDelta: officeDelta + otherDelta,
+        customizationLabels: labels,
+      }
+    }, [
+      isOffice,
+      officeVariantKey,
+      showDietAddonOption,
+      dietAddon,
+      showMealRemovalOption,
+      isIntermittentFasting,
+      removedMainMeals,
+      removedSnackOption,
+    ])
+
+  const officeDeltaTotal = officeDailyDelta * selectedDays
+  const otherCustomizationTotal = otherDailyDelta * selectedDays
 
   const currentDistrict = districts.find((d) => d.id === selectedDistrictId) || null
   const currentNeighborhood =
@@ -767,13 +777,20 @@ export default function PackageConfigurator({
           </div>
         </div>
 
-        {/* OFİS PAKETİ 5 ÖĞÜN SEÇENEĞİ (TÜM OFİS PAKETLERİNDE) */}
+        {/* OFİS PAKETİ 5 ÖĞÜN SEÇENEĞİ (TÜM OFİS PAKETLERİNDE + FARK ROZETİ) */}
         {isOffice && (
           <div className="pt-3 border-t border-slate-100 space-y-2">
-            <label className="block text-xs font-bold text-slate-800 flex items-center gap-1.5">
-              <Utensils className="w-3.5 h-3.5 text-emerald-600" />
-              Ofis Öğün Seçeneği <span className="text-red-500">*</span>
-            </label>
+            <div className="flex items-center justify-between gap-2">
+              <label className="block text-xs font-bold text-slate-800 flex items-center gap-1.5">
+                <Utensils className="w-3.5 h-3.5 text-emerald-600" />
+                Ofis Öğün Seçeneği <span className="text-red-500">*</span>
+              </label>
+              {officeDeltaTotal > 0 && (
+                <span className="text-xs font-extrabold px-2.5 py-1 rounded-full bg-amber-50 text-amber-800 border border-amber-200">
+                  +{formatTRY(officeDeltaTotal)} ({selectedDays} Gün)
+                </span>
+              )}
+            </div>
             <select
               value={officeVariantKey}
               onChange={(e) => setOfficeVariantKey(e.target.value)}
@@ -796,16 +813,16 @@ export default function PackageConfigurator({
                 <SlidersHorizontal className="w-4 h-4 text-emerald-600" />
                 Paketinizi Özelleştirin (İsteğe Bağlı)
               </span>
-              {priceBreakdown.customizationTotal !== 0 && (
+              {otherCustomizationTotal !== 0 && (
                 <span
                   className={`text-xs font-extrabold px-2.5 py-1 rounded-full ${
-                    priceBreakdown.customizationTotal > 0
+                    otherCustomizationTotal > 0
                       ? 'bg-amber-50 text-amber-800 border border-amber-200'
                       : 'bg-emerald-50 text-emerald-700 border border-emerald-200'
                   }`}
                 >
-                  {priceBreakdown.customizationTotal > 0 ? '+' : ''}
-                  {formatTRY(priceBreakdown.customizationTotal)} ({selectedDays} Gün)
+                  {otherCustomizationTotal > 0 ? '+' : ''}
+                  {formatTRY(otherCustomizationTotal)} ({selectedDays} Gün)
                 </span>
               )}
             </div>

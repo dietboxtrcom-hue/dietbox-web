@@ -16,6 +16,7 @@ import MemberTrackingBoard from '@/components/admin/MemberTrackingBoard'
 import ManualOrderModal from '@/components/admin/ManualOrderModal'
 import OrderDetailModal from '@/components/admin/OrderDetailModal'
 import PopupManager from '@/components/admin/PopupManager'
+import NewsletterSubscribers from '@/components/admin/NewsletterSubscribers'
 import AddonsManager from '@/components/admin/AddonsManager'
 import {
   LayoutDashboard,
@@ -1557,6 +1558,7 @@ export default function AdminDashboardPage() {
                   </div>
                 )}
               </div>
+              <NewsletterSubscribers/>
             </div>
           )}
 

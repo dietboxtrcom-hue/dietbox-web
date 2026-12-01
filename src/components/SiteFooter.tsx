@@ -24,6 +24,7 @@ import {
 
 export default function SiteFooter({ generalSettings }: { generalSettings?: any }) {
   const [newsletterEmail, setNewsletterEmail] = useState('')
+  const [subscribing, setSubscribing] = useState(false)
   const [subscribed, setSubscribed] = useState(false)
   const [showScrollTop, setShowScrollTop] = useState(false)
 
@@ -48,6 +49,30 @@ export default function SiteFooter({ generalSettings }: { generalSettings?: any 
     pathname?.startsWith('/kurumsal/hakkimizda') ||
     pathname === '/paketler' ||
     pathname === '/iletisim'
+
+  const handleNewsletterSubmit = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!newsletterEmail.trim()) return
+    setSubscribing(true)
+    try {
+      const res = await fetch('/api/newsletter', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: newsletterEmail.trim() }),
+      })
+      if (res.ok) {
+        setSubscribed(true)
+        setNewsletterEmail('')
+      } else {
+        const data = await res.json()
+        alert(data.error || 'Kayıt sırasında bir hata oluştu.')
+      }
+    } catch {
+      alert('Sunucu bağlantı hatası.')
+    } finally {
+      setSubscribing(false)
+    }
+  }
 
   return (
     <div className="mt-20">
@@ -83,11 +108,7 @@ export default function SiteFooter({ generalSettings }: { generalSettings?: any 
             </div>
           ) : (
             <form
-              onSubmit={(e) => {
-                e.preventDefault()
-                setSubscribed(true)
-                setNewsletterEmail('')
-              }}
+              onSubmit={handleNewsletterSubmit}
               className="flex w-full md:w-auto gap-2.5"
             >
               <input
@@ -100,10 +121,11 @@ export default function SiteFooter({ generalSettings }: { generalSettings?: any 
               />
               <button
                 type="submit"
-                className="bg-[#eab130] hover:bg-[#d49b1a] text-slate-950 font-black text-xs px-6 py-3.5 rounded-2xl transition cursor-pointer flex items-center gap-2 shrink-0 shadow-lg"
+                disabled={subscribing}
+                className="bg-[#eab130] hover:bg-[#d49b1a] disabled:opacity-60 text-slate-950 font-black text-xs px-6 py-3.5 rounded-2xl transition cursor-pointer flex items-center gap-2 shrink-0 shadow-lg"
               >
                 <Send className="w-4 h-4" />
-                ABONE OL!
+                {subscribing ? 'KAYDEDİLİYOR...' : 'ABONE OL!'}
               </button>
             </form>
           )}
