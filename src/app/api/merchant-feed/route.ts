@@ -14,7 +14,7 @@ function escapeXml(str: string): string {
 }
 
 function toAbsoluteUrl(url: string, baseUrl: string): string {
-  if (!url) return `${baseUrl}/images/logo.png`
+  if (!url) return `${baseUrl}/images/logo/diet-box-logo.png`
   if (url.startsWith('http://') || url.startsWith('https://')) return url
   return `${baseUrl}${url.startsWith('/') ? '' : '/'}${url}`
 }
@@ -38,12 +38,13 @@ export async function GET() {
 
   const itemsXml = (packages || [])
     .map((pkg) => {
-      // Varsa en düşük paket periyodu toplam fiyatını, yoksa günlük baz fiyatı kullan
+      // Ürün sayfasındaki varsayılan seçimle eşleşmesi için varsa 14 günlük, yoksa ilk periyodu baz al
       const tiers = Array.isArray(pkg.custom_duration_prices) ? pkg.custom_duration_prices : []
-      const firstTier = tiers.length > 0 ? tiers[0] : null
+      const tier14 = tiers.find((t: any) => Number(t.days) === 14)
+      const chosenTier = tier14 || (tiers.length > 0 ? tiers[0] : null)
       const priceValue =
-        firstTier && Number(firstTier.total_price) > 0
-          ? Number(firstTier.total_price)
+        chosenTier && Number(chosenTier.total_price) > 0
+          ? Number(chosenTier.total_price)
           : Number(pkg.daily_base_price || 0)
 
       const link = `${baseUrl}/paketler/${pkg.slug}`
@@ -54,6 +55,7 @@ export async function GET() {
         pkg.full_description ||
         pkg.title
       )
+        .replace(/\\n/g, ' ')
         .replace(/<[^>]+>/g, ' ')
         .replace(/\s+/g, ' ')
         .trim()
