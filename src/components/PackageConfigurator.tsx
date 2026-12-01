@@ -68,7 +68,7 @@ export default function PackageConfigurator({
   const [addedToCartBanner, setAddedToCartBanner] = useState<boolean>(false)
   const [cartCount, setCartCount] = useState<number>(0)
 
-  // Paket türü kontrolleri (Detoks / Ofis / Aralıklı Oruç / Laktozsuz-Süt Ürünsüz)
+  // Paket türü kontrolleri (Detoks / Ofis / Aralıklı Oruç / Glutensiz / Laktozsuz-Süt Ürünsüz)
   const titleLower = (pkg.title || '').toLocaleLowerCase('tr-TR')
   const categoryLower = ((pkg as any).category || '').toLocaleLowerCase('tr-TR')
   const slugLower = (pkg.slug || '').toLowerCase()
@@ -101,7 +101,11 @@ export default function PackageConfigurator({
     slugLower.includes('laktozsuz') ||
     slugLower.includes('sut-urunsuz')
 
-  const showDietAddonOption = !isAlreadyLactoseOrDairyFree
+  const isGlutenFree =
+    titleLower.includes('glutensiz') || slugLower.includes('glutensiz')
+
+  // Glutensiz, Glutensiz Ofis ve Glutensiz Aralıklı Oruç paketlerinde Beslenme Hassasiyeti (Laktozsuz/Süt Ürünsüz) kapalı
+  const showDietAddonOption = !isAlreadyLactoseOrDairyFree && !(isGlutenFree && !isDetox)
   const showMealRemovalOption = !isDetox && !isOffice
 
   // Özelleştirme State'leri
