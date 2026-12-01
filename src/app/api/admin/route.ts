@@ -152,7 +152,7 @@ export async function POST(request: Request) {
       return NextResponse.json({ orders: orders || [] })
     }
 
-    // 5. ÜRÜN / PAKET TAM KAPSAMLI KAYDETME & YENİ EKLEME (SEO META DAHİL)
+    // 5. ÜRÜN / PAKET TAM KAPSAMLI KAYDETME & YENİ EKLEME (SIRALAMA + POPÜLER + SEO META)
     if (action === 'save_package_full') {
       const {
         id,
@@ -170,6 +170,8 @@ export async function POST(request: Request) {
         sample_menu_table,
         meta_title,
         meta_description,
+        sort_order,
+        is_popular,
         is_active,
       } = payload
 
@@ -188,6 +190,8 @@ export async function POST(request: Request) {
         sample_menu_table: sample_menu_table || [],
         meta_title: (meta_title || '').trim(),
         meta_description: (meta_description || '').trim(),
+        sort_order: Number(sort_order ?? 1),
+        is_popular: Boolean(is_popular ?? false),
         is_active: is_active ?? true,
       }
 
@@ -198,6 +202,32 @@ export async function POST(request: Request) {
         const { error } = await supabase.from('packages').insert(record)
         if (error) throw error
       }
+      return NextResponse.json({ success: true })
+    }
+
+    // 5.1 PAKET SIRALAMASI GÜNCELLEME
+    if (action === 'reorder_packages') {
+      const items: { id: string; sort_order: number }[] = Array.isArray(payload?.items)
+        ? payload.items
+        : []
+      for (const item of items) {
+        const { error } = await supabase
+          .from('packages')
+          .update({ sort_order: Number(item.sort_order) })
+          .eq('id', item.id)
+        if (error) throw error
+      }
+      return NextResponse.json({ success: true })
+    }
+
+    // 5.2 PAKET POPÜLER DURUMUNU TEK TIKLA DEĞİŞTİRME
+    if (action === 'toggle_package_popular') {
+      const { id, is_popular } = payload
+      const { error } = await supabase
+        .from('packages')
+        .update({ is_popular: Boolean(is_popular) })
+        .eq('id', id)
+      if (error) throw error
       return NextResponse.json({ success: true })
     }
 

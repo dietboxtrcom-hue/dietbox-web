@@ -3,7 +3,7 @@ import Link from 'next/link'
 import { createClient } from '@/lib/supabase/server'
 import SiteHeader from '@/components/SiteHeader'
 import { formatTRY } from '@/lib/pricing-engine'
-import { Flame, ArrowRight } from 'lucide-react'
+import { Flame, ArrowRight, Star } from 'lucide-react'
 
 export const dynamic = 'force-dynamic'
 
@@ -34,7 +34,9 @@ export default async function AllPackagesPage() {
           {packages.map((pkg) => (
             <div
               key={pkg.id}
-              className="bg-white rounded-3xl border border-slate-200 overflow-hidden shadow-sm hover:shadow-xl transition flex flex-col"
+              className={`bg-white rounded-3xl border overflow-hidden shadow-sm hover:shadow-xl transition flex flex-col ${
+                pkg.is_popular ? 'border-[#eab130] ring-2 ring-[#eab130]/35' : 'border-slate-200'
+              }`}
             >
               <div className="aspect-[16/10] bg-slate-100 relative overflow-hidden">
                 <img
@@ -49,6 +51,13 @@ export default async function AllPackagesPage() {
                   <Flame className="w-3.5 h-3.5 text-orange-400" />
                   {pkg.category || 'Diyet Paketi'}
                 </span>
+
+                {pkg.is_popular && (
+                  <span className="absolute top-3 right-3 bg-[#eab130] text-slate-950 text-[11px] font-black px-3 py-1 rounded-full flex items-center gap-1 shadow">
+                    <Star className="w-3.5 h-3.5 fill-slate-950" />
+                    Popüler
+                  </span>
+                )}
               </div>
 
               <div className="p-6 flex-1 flex flex-col justify-between space-y-5">
@@ -71,7 +80,7 @@ export default async function AllPackagesPage() {
                     href={`/paketler/${pkg.slug}`}
                     className="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold px-4 py-3 rounded-xl transition flex items-center gap-1.5"
                   >
-                    İncele & Seç
+                    İncele &amp; Seç
                     <ArrowRight className="w-4 h-4" />
                   </Link>
                 </div>

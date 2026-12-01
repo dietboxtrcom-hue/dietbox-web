@@ -5,6 +5,7 @@ import { useState, useEffect } from 'react'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import GoogleReviewsSection from '@/components/GoogleReviewsSection'
+import PromoVideoSection from '@/components/PromoVideoSection'
 import SupplierMarquee from '@/components/SupplierMarquee'
 import FloatingSocialBar, {
   getActiveSocialLinks,
@@ -52,6 +53,9 @@ export default function SiteFooter({ generalSettings }: { generalSettings?: any 
     <div className="mt-20">
       {/* 0. GOOGLE MÜŞTERİ YORUMLARI */}
       {showGoogleReviews && <GoogleReviewsSection generalSettings={generalSettings} />}
+
+      {/* 0.5 DIETBOX TANITIM VİDEOSU (GOOGLE YORUMLARININ ALTINDA) */}
+      {pathname === '/' && <PromoVideoSection />}
 
       {/* 1. GERÇEK LOGOLU KAYAN TEDARİKÇİLERİMİZ BANDI */}
       {pathname !== '/tedarikcilerimiz' && <SupplierMarquee />}

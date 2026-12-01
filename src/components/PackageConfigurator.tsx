@@ -30,6 +30,8 @@ import {
   Flame,
   UserCheck,
   SlidersHorizontal,
+  Minus,
+  Plus,
 } from 'lucide-react'
 
 interface Props {
@@ -61,11 +63,12 @@ export default function PackageConfigurator({
   const searchParams = useSearchParams()
 
   const [menuOpen, setMenuOpen] = useState<boolean>(false)
+  const [addonsOpen, setAddonsOpen] = useState<boolean>(false)
   const [profileRegionApplied, setProfileRegionApplied] = useState<boolean>(false)
   const [addedToCartBanner, setAddedToCartBanner] = useState<boolean>(false)
   const [cartCount, setCartCount] = useState<number>(0)
 
-  // Paket türü kontrolleri (Detoks / Ofis / Zaten Laktozsuz-Süt Ürünsüz)
+  // Paket türü kontrolleri (Detoks / Ofis / Aralıklı Oruç / Laktozsuz-Süt Ürünsüz)
   const titleLower = (pkg.title || '').toLocaleLowerCase('tr-TR')
   const categoryLower = ((pkg as any).category || '').toLocaleLowerCase('tr-TR')
   const slugLower = (pkg.slug || '').toLowerCase()
@@ -79,8 +82,17 @@ export default function PackageConfigurator({
 
   const isOffice =
     titleLower.includes('ofis') ||
+    titleLower.includes('office') ||
     categoryLower.includes('ofis') ||
-    slugLower.includes('ofis')
+    slugLower.includes('ofis') ||
+    slugLower.includes('office')
+
+  const isIntermittentFasting =
+    titleLower.includes('aralıklı oruç') ||
+    titleLower.includes('aralikli oruc') ||
+    titleLower.includes('intermittent') ||
+    slugLower.includes('aralikli-oruc') ||
+    slugLower.includes('intermittent')
 
   const isAlreadyLactoseOrDairyFree =
     titleLower.includes('laktozsuz') ||
@@ -94,32 +106,62 @@ export default function PackageConfigurator({
 
   // Özelleştirme State'leri
   const [dietAddon, setDietAddon] = useState<'none' | 'lactose_free' | 'dairy_free'>('none')
-  const [removedMainMeals, setRemovedMainMeals] = useState<string[]>([]) // 'no_breakfast' | 'no_lunch' | 'no_dinner'
+  const [removedMainMeals, setRemovedMainMeals] = useState<string[]>([])
   const [removedSnackOption, setRemovedSnackOption] = useState<'none' | 'no_1_snack' | 'no_2_snacks'>('none')
   const [officeVariantKey, setOfficeVariantKey] = useState<string>('single_main')
 
-  // Paketin kendi özel periyotlarını (custom_duration_prices) baz al
+  // Paketin kendi özel periyotlarını (custom_duration_prices) baz al; Ofis paketlerinde günleri tekilleştir
   const effectiveTiers = useMemo(() => {
     const customTiers = (pkg as any).custom_duration_prices
+    let list: {
+      id: number
+      days: number
+      label: string
+      total_price: number | null
+      discount_percentage: number
+    }[] = []
+
     if (Array.isArray(customTiers) && customTiers.length > 0) {
-      return customTiers.map((t: any, idx: number) => ({
+      list = customTiers.map((t: any, idx: number) => ({
         id: idx + 1,
         days: Number(t.days),
-        label:
-          t.label ||
-          `${t.days} Günlük ; ${Math.round(Number(t.total_price) / Math.max(1, Number(t.days)))} ₺ / Günlük`,
+        label: isOffice
+          ? `${Number(t.days)} Günlük`
+          : t.label ||
+            `${t.days} Günlük ; ${Math.round(Number(t.total_price) / Math.max(1, Number(t.days)))} ₺ / Günlük`,
         total_price: Number(t.total_price),
         discount_percentage: 0,
       }))
+    } else {
+      list = durations.map((d, idx) => ({
+        id: d.id || idx + 1,
+        days: Number(d.days),
+        label: isOffice ? `${Number(d.days)} Günlük` : d.label || `${d.days} Günlük Paket`,
+        total_price: null,
+        discount_percentage: Number(d.discount_percentage || 0),
+      }))
     }
-    return durations.map((d, idx) => ({
-      id: d.id || idx + 1,
-      days: Number(d.days),
-      label: d.label || `${d.days} Günlük Paket`,
-      total_price: null,
-      discount_percentage: Number(d.discount_percentage || 0),
-    }))
-  }, [pkg, durations])
+
+    // Ofis paketlerinde aynı gün sayısı birden fazla varyasyonla kayıtlıysa tekilleştir (en düşük baz fiyatı koru)
+    if (isOffice) {
+      const byDays = new Map<number, (typeof list)[number]>()
+      list.forEach((tier) => {
+        const existing = byDays.get(tier.days)
+        if (!existing) {
+          byDays.set(tier.days, tier)
+        } else {
+          const curPrice = tier.total_price ?? Infinity
+          const prevPrice = existing.total_price ?? Infinity
+          if (curPrice < prevPrice) {
+            byDays.set(tier.days, tier)
+          }
+        }
+      })
+      return Array.from(byDays.values()).sort((a, b) => a.days - b.days)
+    }
+
+    return list
+  }, [pkg, durations, isOffice])
 
   const [selectedTierIdx, setSelectedTierIdx] = useState<number>(0)
 
@@ -254,8 +296,32 @@ export default function PackageConfigurator({
     }
   }, [activeNeighborhoods, selectedNeighborhoodId])
 
-  const [selectedAddonIds, setSelectedAddonIds] = useState<string[]>([])
+  // Ek Ürün Adet State'i ({ [addonId]: adet })
+  const [addonQuantities, setAddonQuantities] = useState<Record<string, number>>({})
   const [quantity, setQuantity] = useState<number>(1)
+
+  const updateAddonQty = (id: string, delta: number) => {
+    setAddonQuantities((prev) => {
+      const nextQty = Math.max(0, (prev[id] || 0) + delta)
+      if (nextQty === 0) {
+        const copy = { ...prev }
+        delete copy[id]
+        return copy
+      }
+      return { ...prev, [id]: nextQty }
+    })
+  }
+
+  const toggleAddon = (id: string) => {
+    setAddonQuantities((prev) => {
+      if ((prev[id] || 0) > 0) {
+        const copy = { ...prev }
+        delete copy[id]
+        return copy
+      }
+      return { ...prev, [id]: 1 }
+    })
+  }
 
   const handleCityChange = (cId: number) => {
     setProfileRegionApplied(false)
@@ -330,22 +396,25 @@ export default function PackageConfigurator({
     }
 
     if (showMealRemovalOption) {
-      if (removedMainMeals.includes('no_breakfast')) {
-        delta -= 100
-        labels.push('Kahvaltısız')
+      if (!isIntermittentFasting) {
+        if (removedMainMeals.includes('no_breakfast')) {
+          delta -= 100
+          labels.push('Kahvaltısız')
+        }
+        if (removedMainMeals.includes('no_lunch')) {
+          delta -= 100
+          labels.push('Öğlensiz')
+        }
+        if (removedMainMeals.includes('no_dinner')) {
+          delta -= 100
+          labels.push('Akşamsız')
+        }
       }
-      if (removedMainMeals.includes('no_lunch')) {
-        delta -= 100
-        labels.push('Öğlensiz')
-      }
-      if (removedMainMeals.includes('no_dinner')) {
-        delta -= 100
-        labels.push('Akşamsız')
-      }
+
       if (removedSnackOption === 'no_1_snack') {
         delta -= 35
         labels.push('1 Ara Öğünsüz')
-      } else if (removedSnackOption === 'no_2_snacks') {
+      } else if (!isIntermittentFasting && removedSnackOption === 'no_2_snacks') {
         delta -= 70
         labels.push('2 Ara Öğünsüz')
       }
@@ -358,6 +427,7 @@ export default function PackageConfigurator({
     showDietAddonOption,
     dietAddon,
     showMealRemovalOption,
+    isIntermittentFasting,
     removedMainMeals,
     removedSnackOption,
   ])
@@ -365,7 +435,34 @@ export default function PackageConfigurator({
   const currentDistrict = districts.find((d) => d.id === selectedDistrictId) || null
   const currentNeighborhood =
     activeNeighborhoods.find((n) => n.id === selectedNeighborhoodId) || null
-  const selectedAddonsList = addons.filter((a) => selectedAddonIds.includes(a.id))
+
+  // Seçilen ek ürünleri adetlerine göre fiyat motoruna gönder
+  const { expandedSelectedAddons, expandedAddonIds, totalSelectedAddonQty, addonSummaryLabels } =
+    useMemo(() => {
+      const expanded: AddonProduct[] = []
+      const ids: string[] = []
+      const labels: string[] = []
+      let totalQty = 0
+
+      addons.forEach((a) => {
+        const qty = addonQuantities[a.id] || 0
+        if (qty > 0) {
+          totalQty += qty
+          labels.push(`${qty}x ${a.title}`)
+          for (let i = 0; i < qty; i++) {
+            expanded.push(a)
+            ids.push(a.id)
+          }
+        }
+      })
+
+      return {
+        expandedSelectedAddons: expanded,
+        expandedAddonIds: ids,
+        totalSelectedAddonQty: totalQty,
+        addonSummaryLabels: labels,
+      }
+    }, [addons, addonQuantities])
 
   // Anlık Fiyat Hesaplama Motoru
   const priceBreakdown = useMemo(() => {
@@ -377,7 +474,7 @@ export default function PackageConfigurator({
       dailyCustomizationDelta,
       district: currentDistrict,
       neighborhood: currentNeighborhood,
-      selectedAddons: selectedAddonsList,
+      selectedAddons: expandedSelectedAddons,
       quantity,
     })
   }, [
@@ -387,15 +484,9 @@ export default function PackageConfigurator({
     dailyCustomizationDelta,
     currentDistrict,
     currentNeighborhood,
-    selectedAddonsList,
+    expandedSelectedAddons,
     quantity,
   ])
-
-  const toggleAddon = (id: string) => {
-    setSelectedAddonIds((prev) =>
-      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
-    )
-  }
 
   const pushCurrentSelectionToCart = (): boolean => {
     if (!currentDistrict || !currentNeighborhood) {
@@ -403,8 +494,8 @@ export default function PackageConfigurator({
       return false
     }
 
-    const customSuffix =
-      customizationLabels.length > 0 ? ` [${customizationLabels.join(' • ')}]` : ''
+    const allLabels = [...customizationLabels, ...addonSummaryLabels]
+    const customSuffix = allLabels.length > 0 ? ` [${allLabels.join(' • ')}]` : ''
 
     addCartItem({
       packageId: pkg.id,
@@ -421,8 +512,8 @@ export default function PackageConfigurator({
       districtName: currentDistrict.name,
       neighborhoodId: currentNeighborhood.id,
       neighborhoodName: currentNeighborhood.name,
-      addonIds: selectedAddonIds,
-      customizations: customizationLabels,
+      addonIds: expandedAddonIds,
+      customizations: allLabels,
       quantity,
       priceBreakdown,
       prefillHeight: searchParams.get('height') || '',
@@ -442,6 +533,18 @@ export default function PackageConfigurator({
     if (!pushCurrentSelectionToCart()) return
     router.push('/odeme')
   }
+
+  // Ara öğün çıkartma seçenekleri (Aralıklı oruçta sadece Standart ve 1 Ara Öğünsüz)
+  const snackRemovalOptions = isIntermittentFasting
+    ? [
+        { key: 'none', label: 'Ara Öğün Dahil', delta: 'Standart' },
+        { key: 'no_1_snack', label: '1 Ara Öğünsüz', delta: '-35 ₺ / gün' },
+      ]
+    : [
+        { key: 'none', label: 'Ara Öğünler Dahil', delta: 'Standart' },
+        { key: 'no_1_snack', label: '1 Ara Öğünsüz', delta: '-35 ₺ / gün' },
+        { key: 'no_2_snacks', label: '2 Ara Öğünsüz', delta: '-70 ₺ / gün' },
+      ]
 
   return (
     <div className="space-y-6">
@@ -634,6 +737,14 @@ export default function PackageConfigurator({
               className="border border-slate-300 rounded-lg px-3.5 py-2.5 text-sm text-slate-800 focus:outline-none focus:border-emerald-600 min-w-[260px] disabled:bg-slate-100 disabled:font-bold"
             >
               {effectiveTiers.map((tier, idx) => {
+                if (isOffice) {
+                  return (
+                    <option key={idx} value={idx}>
+                      {tier.days} Günlük
+                    </option>
+                  )
+                }
+
                 const tierTotal =
                   tier.total_price !== null && tier.total_price !== undefined
                     ? Number(tier.total_price)
@@ -656,7 +767,7 @@ export default function PackageConfigurator({
           </div>
         </div>
 
-        {/* OFİS PAKETİ 5 ÖĞÜN SEÇENEĞİ */}
+        {/* OFİS PAKETİ 5 ÖĞÜN SEÇENEĞİ (TÜM OFİS PAKETLERİNDE) */}
         {isOffice && (
           <div className="pt-3 border-t border-slate-100 space-y-2">
             <label className="block text-xs font-bold text-slate-800 flex items-center gap-1.5">
@@ -699,7 +810,6 @@ export default function PackageConfigurator({
               )}
             </div>
 
-            {/* Laktozsuz / Süt Ürünsüz Seçeneği */}
             {showDietAddonOption && (
               <div className="space-y-1.5">
                 <span className="block text-xs font-semibold text-slate-600">
@@ -732,46 +842,49 @@ export default function PackageConfigurator({
               </div>
             )}
 
-            {/* Öğün Çıkartma Seçeneği (Detoks Hariç) */}
             {showMealRemovalOption && (
               <div className="space-y-2.5">
                 <span className="block text-xs font-semibold text-slate-600">
                   Öğün Çıkartma (Günlük İndirim)
                 </span>
 
-                {/* Ana Öğün Çıkartma */}
-                <div className="grid grid-cols-3 gap-2">
-                  {[
-                    { key: 'no_breakfast', label: 'Kahvaltısız', delta: '-100 ₺ / gün' },
-                    { key: 'no_lunch', label: 'Öğlensiz', delta: '-100 ₺ / gün' },
-                    { key: 'no_dinner', label: 'Akşamsız', delta: '-100 ₺ / gün' },
-                  ].map((m) => {
-                    const active = removedMainMeals.includes(m.key)
-                    return (
-                      <button
-                        key={m.key}
-                        type="button"
-                        onClick={() => toggleMainMealRemoval(m.key)}
-                        className={`p-2.5 rounded-xl border text-left transition cursor-pointer ${
-                          active
-                            ? 'border-emerald-600 bg-emerald-50/70 text-emerald-950'
-                            : 'border-slate-200 hover:border-slate-300 bg-white text-slate-700'
-                        }`}
-                      >
-                        <strong className="block text-xs font-bold">{m.label}</strong>
-                        <span className="text-[11px] text-emerald-700 font-semibold">{m.delta}</span>
-                      </button>
-                    )
-                  })}
-                </div>
+                {/* Ana Öğün Çıkartma (Aralıklı Oruç paketlerinde gizli) */}
+                {!isIntermittentFasting && (
+                  <div className="grid grid-cols-3 gap-2">
+                    {[
+                      { key: 'no_breakfast', label: 'Kahvaltısız', delta: '-100 ₺ / gün' },
+                      { key: 'no_lunch', label: 'Öğlensiz', delta: '-100 ₺ / gün' },
+                      { key: 'no_dinner', label: 'Akşamsız', delta: '-100 ₺ / gün' },
+                    ].map((m) => {
+                      const active = removedMainMeals.includes(m.key)
+                      return (
+                        <button
+                          key={m.key}
+                          type="button"
+                          onClick={() => toggleMainMealRemoval(m.key)}
+                          className={`p-2.5 rounded-xl border text-left transition cursor-pointer ${
+                            active
+                              ? 'border-emerald-600 bg-emerald-50/70 text-emerald-950'
+                              : 'border-slate-200 hover:border-slate-300 bg-white text-slate-700'
+                          }`}
+                        >
+                          <strong className="block text-xs font-bold">{m.label}</strong>
+                          <span className="text-[11px] text-emerald-700 font-semibold">
+                            {m.delta}
+                          </span>
+                        </button>
+                      )
+                    })}
+                  </div>
+                )}
 
-                {/* Ara Öğün Çıkartma */}
-                <div className="grid grid-cols-3 gap-2">
-                  {[
-                    { key: 'none', label: 'Ara Öğünler Dahil', delta: 'Standart' },
-                    { key: 'no_1_snack', label: '1 Ara Öğünsüz', delta: '-35 ₺ / gün' },
-                    { key: 'no_2_snacks', label: '2 Ara Öğünsüz', delta: '-70 ₺ / gün' },
-                  ].map((s) => {
+                {/* Ara Öğün Çıkartma (Aralıklı Oruçta sadece 1 Ara Öğünsüz) */}
+                <div
+                  className={`grid gap-2 ${
+                    isIntermittentFasting ? 'grid-cols-2' : 'grid-cols-3'
+                  }`}
+                >
+                  {snackRemovalOptions.map((s) => {
                     const active = removedSnackOption === s.key
                     return (
                       <button
@@ -785,7 +898,9 @@ export default function PackageConfigurator({
                         }`}
                       >
                         <strong className="block text-xs font-bold">{s.label}</strong>
-                        <span className="text-[11px] text-emerald-700 font-semibold">{s.delta}</span>
+                        <span className="text-[11px] text-emerald-700 font-semibold">
+                          {s.delta}
+                        </span>
                       </button>
                     )
                   })}
@@ -817,47 +932,109 @@ export default function PackageConfigurator({
           </div>
         )}
 
-        {/* 3. SEPETTE ÇAPRAZ SATIŞ */}
+        {/* 3. EK ÜRÜNLER (BAŞLANGIÇTA KAPALI AÇILIR-KAPANIR + ADET SEÇİCİ) */}
         {addons.length > 0 && (
-          <div className="pt-4 border-t border-slate-100 space-y-3">
-            <label className="flex items-center gap-1.5 text-sm font-bold text-emerald-800">
-              <PlusCircle className="w-4 h-4 text-emerald-600" />
-              Paketinize Detox İçecek veya Sağlıklı Ara Öğün Eklemek İster misiniz?
-            </label>
-            <div className="grid grid-cols-1 gap-2.5">
-              {addons.map((addon) => {
-                const isSelected = selectedAddonIds.includes(addon.id)
-                return (
-                  <div
-                    key={addon.id}
-                    onClick={() => toggleAddon(addon.id)}
-                    className={`flex items-center justify-between p-3 rounded-xl border cursor-pointer transition ${
-                      isSelected
-                        ? 'border-emerald-500 bg-emerald-50/60'
-                        : 'border-slate-200 hover:border-slate-300'
-                    }`}
-                  >
-                    <div className="flex items-center gap-3">
+          <div className="pt-4 border-t border-slate-100">
+            <div className="rounded-xl border border-emerald-200 overflow-hidden bg-emerald-50/30">
+              <button
+                type="button"
+                onClick={() => setAddonsOpen((prev) => !prev)}
+                className="w-full px-4 py-3.5 flex items-center justify-between gap-2 text-left hover:bg-emerald-50/70 transition cursor-pointer"
+              >
+                <span className="flex items-center gap-2 text-sm font-bold text-emerald-900">
+                  <PlusCircle className="w-4 h-4 text-emerald-600 shrink-0" />
+                  <span>Paketinize Detox İçecek veya Sağlıklı Ara Öğün Eklemek İster misiniz?</span>
+                </span>
+
+                <div className="flex items-center gap-2 shrink-0">
+                  {totalSelectedAddonQty > 0 && (
+                    <span className="bg-emerald-600 text-white text-[11px] font-extrabold px-2.5 py-0.5 rounded-full">
+                      {totalSelectedAddonQty} Adet (+{formatTRY(priceBreakdown.addonsTotal)})
+                    </span>
+                  )}
+                  {addonsOpen ? (
+                    <ChevronUp className="w-4 h-4 text-emerald-700" />
+                  ) : (
+                    <ChevronDown className="w-4 h-4 text-emerald-700" />
+                  )}
+                </div>
+              </button>
+
+              {addonsOpen && (
+                <div className="p-3 bg-white border-t border-emerald-100 grid grid-cols-1 gap-2.5">
+                  {addons.map((addon) => {
+                    const addonQty = addonQuantities[addon.id] || 0
+                    const isSelected = addonQty > 0
+
+                    return (
                       <div
-                        className={`w-5 h-5 rounded flex items-center justify-center border ${
+                        key={addon.id}
+                        className={`flex flex-wrap sm:flex-nowrap items-center justify-between gap-3 p-3 rounded-xl border transition ${
                           isSelected
-                            ? 'bg-emerald-600 border-emerald-600 text-white'
-                            : 'border-slate-300 bg-white'
+                            ? 'border-emerald-500 bg-emerald-50/60'
+                            : 'border-slate-200 hover:border-slate-300 bg-white'
                         }`}
                       >
-                        {isSelected && <Check className="w-3.5 h-3.5" />}
+                        <div
+                          onClick={() => toggleAddon(addon.id)}
+                          className="flex items-center gap-3 flex-1 min-w-0 cursor-pointer"
+                        >
+                          <div
+                            className={`w-5 h-5 rounded flex items-center justify-center border shrink-0 ${
+                              isSelected
+                                ? 'bg-emerald-600 border-emerald-600 text-white'
+                                : 'border-slate-300 bg-white'
+                            }`}
+                          >
+                            {isSelected && <Check className="w-3.5 h-3.5" />}
+                          </div>
+                          <div className="min-w-0">
+                            <p className="text-sm font-semibold text-slate-800">{addon.title}</p>
+                            <p className="text-xs text-slate-500">{addon.description}</p>
+                          </div>
+                        </div>
+
+                        {/* FİYATIN HEMEN YANINDA - / + ADET BUTONU */}
+                        <div className="flex items-center gap-3 shrink-0 ml-auto">
+                          <div className="flex items-center border border-slate-300 bg-white rounded-lg overflow-hidden">
+                            <button
+                              type="button"
+                              onClick={() => updateAddonQty(addon.id, -1)}
+                              disabled={addonQty === 0}
+                              className="px-2.5 py-1.5 text-slate-700 hover:bg-slate-100 disabled:opacity-30 cursor-pointer transition"
+                              aria-label="Adet azalt"
+                            >
+                              <Minus className="w-3.5 h-3.5" />
+                            </button>
+                            <span className="w-7 text-center text-xs font-extrabold text-slate-900">
+                              {addonQty}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => updateAddonQty(addon.id, 1)}
+                              className="px-2.5 py-1.5 text-emerald-700 hover:bg-emerald-50 cursor-pointer transition"
+                              aria-label="Adet artır"
+                            >
+                              <Plus className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+
+                          <div className="text-right min-w-[78px]">
+                            <span className="text-sm font-bold text-emerald-700 block">
+                              +{formatTRY(isSelected ? addon.price * addonQty : addon.price)}
+                            </span>
+                            {addonQty > 1 && (
+                              <span className="text-[10px] text-slate-400 block">
+                                {addonQty} × {formatTRY(addon.price)}
+                              </span>
+                            )}
+                          </div>
+                        </div>
                       </div>
-                      <div>
-                        <p className="text-sm font-semibold text-slate-800">{addon.title}</p>
-                        <p className="text-xs text-slate-500">{addon.description}</p>
-                      </div>
-                    </div>
-                    <span className="text-sm font-bold text-emerald-700">
-                      +{formatTRY(addon.price)}
-                    </span>
-                  </div>
-                )
-              })}
+                    )
+                  })}
+                </div>
+              )}
             </div>
           </div>
         )}

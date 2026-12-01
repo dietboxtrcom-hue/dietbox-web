@@ -49,6 +49,9 @@ import {
   FileText,
   Activity,
   Eye,
+  ArrowUp,
+  ArrowDown,
+  Star,
   Award,
   BarChart3,
   BookOpen,
@@ -456,6 +459,8 @@ export default function AdminDashboardPage() {
 
       setEditingPkg({
         ...pkg,
+        sort_order: pkg.sort_order ?? packages.length + 1,
+        is_popular: Boolean(pkg.is_popular),
         meta_title: pkg.meta_title || '',
         meta_description: pkg.meta_description || '',
         custom_duration_prices: JSON.parse(JSON.stringify(defaultTiers)),
@@ -476,7 +481,9 @@ export default function AdminDashboardPage() {
         protein_info: 'Dengeli Makro',
         meal_count_text: '3 Ana + 2 Ara Öğün',
         cover_image: '',
+        sort_order: packages.length + 1,
         is_active: true,
+        is_popular: false,
         custom_duration_prices: [
           { days: 5, label: '5 Günlük Paket', total_price: 5500 },
           { days: 10, label: '10 Günlük Paket', total_price: 11000 },
@@ -519,6 +526,42 @@ export default function AdminDashboardPage() {
       const err = await res.json()
       alert(err.error || 'Hata oluştu')
     }
+  }
+
+  const handleMovePackage = async (index: number, direction: -1 | 1) => {
+    const targetIdx = index + direction
+    if (targetIdx < 0 || targetIdx >= packages.length) return
+
+    const reordered = [...packages]
+    const [moved] = reordered.splice(index, 1)
+    reordered.splice(targetIdx, 0, moved)
+
+    const items = reordered.map((p, idx) => ({ id: p.id, sort_order: idx + 1 }))
+    setPackages(reordered.map((p, idx) => ({ ...p, sort_order: idx + 1 })))
+
+    await fetch('/api/admin', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        action: 'reorder_packages',
+        payload: { items },
+      }),
+    })
+  }
+
+  const handleTogglePopular = async (pkg: any) => {
+    const nextVal = !pkg.is_popular
+    setPackages((prev) =>
+      prev.map((p) => (p.id === pkg.id ? { ...p, is_popular: nextVal } : p))
+    )
+    await fetch('/api/admin', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        action: 'toggle_package_popular',
+        payload: { id: pkg.id, is_popular: nextVal },
+      }),
+    })
   }
 
   // Kübra Hanım'ın istediği yeni sol menü sıralaması
@@ -960,7 +1003,7 @@ export default function AdminDashboardPage() {
             </div>
           )}
 
-          {/* 3. ÜRÜNLER VE BAĞIMSIZ PERİYOT FİYATLARI */}
+          {/* 3. ÜRÜNLER VE BAĞIMSIZ PERİYOT FİYATLARI (SIRALAMA + POPÜLER ROZETİ) */}
           {activeSection === 'products' && (
             <div className="space-y-6">
               <div className="bg-white rounded-2xl p-6 border border-slate-200 shadow-sm flex flex-wrap items-center justify-between gap-4">
@@ -969,7 +1012,7 @@ export default function AdminDashboardPage() {
                     Diyet &amp; Detoks Paketleri ({packages.length} Ürün)
                   </h2>
                   <p className="text-xs text-slate-500">
-                    Her paketin gün periyotlarına göre kademeli fiyatlarını, görselini ve örnek menüsünü düzenleyebilirsiniz.
+                    Oklarla paket sırasını anlık değiştirebilir, yıldız ikonuyla popüler paketleri öne çıkarabilirsiniz.
                   </p>
                 </div>
                 <button
@@ -982,12 +1025,14 @@ export default function AdminDashboardPage() {
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                {packages.map((pkg) => {
+                {packages.map((pkg, pkgIdx) => {
                   const tiers = pkg.custom_duration_prices || []
                   return (
                     <div
                       key={pkg.id}
-                      className="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm flex flex-col justify-between gap-4"
+                      className={`bg-white rounded-2xl p-5 border shadow-sm flex flex-col justify-between gap-4 ${
+                        pkg.is_popular ? 'border-amber-400 ring-1 ring-amber-300' : 'border-slate-200'
+                      }`}
                     >
                       <div className="flex items-start gap-4">
                         <img
@@ -999,9 +1044,20 @@ export default function AdminDashboardPage() {
                           className="w-20 h-20 rounded-xl object-cover bg-slate-100 shrink-0 border border-slate-200"
                         />
                         <div className="flex-1 min-w-0">
-                          <span className="text-[10px] font-extrabold uppercase tracking-wider text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded">
-                            {pkg.category}
-                          </span>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="text-[10px] font-black bg-slate-900 text-white px-2 py-0.5 rounded">
+                              #{pkgIdx + 1}
+                            </span>
+                            <span className="text-[10px] font-extrabold uppercase tracking-wider text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded">
+                              {pkg.category}
+                            </span>
+                            {pkg.is_popular && (
+                              <span className="text-[10px] font-black bg-amber-300 text-slate-950 px-2 py-0.5 rounded inline-flex items-center gap-1">
+                                <Star className="w-3 h-3 fill-slate-950" />
+                                Popüler
+                              </span>
+                            )}
+                          </div>
                           <h3 className="font-extrabold text-slate-900 text-base truncate mt-1">
                             {pkg.title}
                           </h3>
@@ -1027,11 +1083,44 @@ export default function AdminDashboardPage() {
                         </div>
                       </div>
 
-                      <div className="flex items-center justify-between pt-2 border-t border-slate-100">
-                        <span className="text-xs text-slate-500">
-                          Baz Fiyat: <strong>{formatTRY(pkg.daily_base_price)}</strong>
-                        </span>
+                      <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100">
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            disabled={pkgIdx === 0}
+                            onClick={() => handleMovePackage(pkgIdx, -1)}
+                            title="Bir Sıra Yukarı Taşı"
+                            className="p-1.5 rounded-lg border border-slate-200 hover:bg-slate-100 disabled:opacity-30 cursor-pointer"
+                          >
+                            <ArrowUp className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            disabled={pkgIdx === packages.length - 1}
+                            onClick={() => handleMovePackage(pkgIdx, 1)}
+                            title="Bir Sıra Aşağı Taşı"
+                            className="p-1.5 rounded-lg border border-slate-200 hover:bg-slate-100 disabled:opacity-30 cursor-pointer"
+                          >
+                            <ArrowDown className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleTogglePopular(pkg)}
+                            className={`text-[11px] font-bold px-2.5 py-1.5 rounded-lg inline-flex items-center gap-1 cursor-pointer transition ${
+                              pkg.is_popular
+                                ? 'bg-amber-300 text-slate-950'
+                                : 'bg-slate-100 text-slate-600 hover:bg-amber-100'
+                            }`}
+                          >
+                            <Star className={`w-3.5 h-3.5 ${pkg.is_popular ? 'fill-slate-950' : ''}`} />
+                            {pkg.is_popular ? 'Popüler' : 'Popüler Yap'}
+                          </button>
+                        </div>
+
                         <div className="flex items-center gap-2">
+                          <span className="text-xs text-slate-500 hidden sm:inline">
+                            Baz: <strong>{formatTRY(pkg.daily_base_price)}</strong>
+                          </span>
                           <button
                             onClick={() => openEditPackageModal(pkg)}
                             className="bg-slate-900 hover:bg-emerald-600 text-white text-xs font-bold px-3.5 py-2 rounded-xl flex items-center gap-1.5 transition cursor-pointer"
@@ -3479,6 +3568,34 @@ export default function AdminDashboardPage() {
                   }
                   className="w-full border border-slate-300 rounded-xl px-3.5 py-2 text-sm"
                 />
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">Sıra No</label>
+                <input
+                  type="number"
+                  min={1}
+                  value={editingPkg.sort_order ?? 1}
+                  onChange={(e) =>
+                    setEditingPkg({ ...editingPkg, sort_order: Number(e.target.value) })
+                  }
+                  className="w-full border border-slate-300 rounded-xl px-3.5 py-2 text-sm font-bold"
+                />
+              </div>
+
+              <div className="sm:col-span-2 flex items-end pb-2">
+                <label className="flex items-center gap-2 text-xs font-bold text-amber-900 bg-amber-50 border border-amber-200 px-3.5 py-2.5 rounded-xl cursor-pointer w-full">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(editingPkg.is_popular)}
+                    onChange={(e) =>
+                      setEditingPkg({ ...editingPkg, is_popular: e.target.checked })
+                    }
+                    className="w-4 h-4 accent-amber-500"
+                  />
+                  <Star className="w-4 h-4 text-amber-500 fill-amber-400" />
+                  Popüler Paket Olarak İşaretle (Ön yüzde &quot;Popüler&quot; rozeti çıkar)
+                </label>
               </div>
 
               <div className="sm:col-span-3 space-y-2">

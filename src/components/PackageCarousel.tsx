@@ -11,7 +11,8 @@ import {
   ArrowRight,
   LayoutGrid,
   Utensils,
-  } from 'lucide-react'
+  Star,
+} from 'lucide-react'
 import PineappleIcon from '@/components/PineappleIcon'
 
 interface Props {
@@ -65,7 +66,7 @@ export default function PackageCarousel({ packages }: Props) {
             Kişiye Özel Beslenme Programları
           </div>
           <h2 className="text-3xl sm:text-4xl font-black text-slate-900 tracking-tight">
-            Popüler Diyet & Detoks Paketlerimiz
+            Popüler Diyet &amp; Detoks Paketlerimiz
           </h2>
         </div>
 
@@ -130,7 +131,11 @@ export default function PackageCarousel({ packages }: Props) {
           return (
             <div
               key={pkg.id}
-              className="group bg-white rounded-[2rem] border border-slate-200/90 hover:border-[#51a885] overflow-hidden shadow-[0_10px_35px_rgba(0,0,0,0.04)] hover:shadow-[0_25px_50px_rgba(81,168,133,0.18)] transition-all duration-300 hover:-translate-y-1.5 flex flex-col"
+              className={`group bg-white rounded-[2rem] border overflow-hidden shadow-[0_10px_35px_rgba(0,0,0,0.04)] hover:shadow-[0_25px_50px_rgba(81,168,133,0.18)] transition-all duration-300 hover:-translate-y-1.5 flex flex-col ${
+                pkg.is_popular
+                  ? 'border-[#eab130] ring-2 ring-[#eab130]/35'
+                  : 'border-slate-200/90 hover:border-[#51a885]'
+              }`}
             >
               {/* Üst Görsel */}
               <div className="aspect-[16/11] bg-slate-100 relative overflow-hidden">
@@ -148,6 +153,13 @@ export default function PackageCarousel({ packages }: Props) {
                   <Flame className="w-3.5 h-3.5 text-[#eab130]" />
                   {pkg.category || 'Diyet Paketi'}
                 </span>
+
+                {pkg.is_popular && (
+                  <span className="absolute top-4 right-4 bg-[#eab130] text-slate-950 text-[11px] font-black px-3 py-1.5 rounded-full flex items-center gap-1 shadow-lg">
+                    <Star className="w-3.5 h-3.5 fill-slate-950" />
+                    Popüler
+                  </span>
+                )}
 
                 <span className="absolute bottom-3 left-4 bg-[#eab130] text-slate-950 text-[11px] font-black px-3 py-1 rounded-lg flex items-center gap-1 shadow">
                   <Utensils className="w-3 h-3" />
@@ -177,7 +189,8 @@ export default function PackageCarousel({ packages }: Props) {
                         key={i}
                         className="text-[10px] font-bold bg-white border border-slate-200 px-2 py-0.5 rounded-md text-slate-700"
                       >
-                        {t.days} Gün: <strong className="text-[#51a885]">{formatTRY(t.total_price)}</strong>
+                        {t.days} Gün:{' '}
+                        <strong className="text-[#51a885]">{formatTRY(t.total_price)}</strong>
                       </span>
                     ))}
                   </div>
