@@ -35,10 +35,6 @@ function is21DayDetoxPackage(order: any): boolean {
   )
 }
 
-/**
- * 21 günlük paketlerde dondurulmuş günleri atlayarak seçili teslimatın
- * kaçıncı güne denk geldiğini hesaplar ve 1./2./3. Hafta veya JUİCE etiketini döner.
- */
 function get21DayPhaseLabel(item: any, selectedDate: string, allDeliveries: any[] = []): string {
   const order = item?.orders || {}
   if (!is21DayDetoxPackage(order)) return ''
@@ -154,7 +150,6 @@ export async function exportStyledDispatchExcel(
     return
   }
 
-  // 1) Aynı gün birden fazla paketi olan üyeleri grupla
   const customerGroups = new Map<string, any[]>()
   dailyDispatchList.forEach((item) => {
     const key = getCustomerGroupKey(item.orders)
@@ -163,7 +158,6 @@ export async function exportStyledDispatchExcel(
     customerGroups.set(key, list)
   })
 
-  // 2) Her üyenin kendi paketlerini paket adına göre sırala
   const groupedEntries = Array.from(customerGroups.values()).map((items) => {
     items.sort((a, b) => {
       const pkgA = getShortPackageName(a.orders?.package_title || '')
@@ -173,7 +167,6 @@ export async function exportStyledDispatchExcel(
     return items
   })
 
-  // 3) Grupları ilk paket adına ve üye adına göre sırala
   groupedEntries.sort((groupA, groupB) => {
     const pkgA = getShortPackageName(groupA[0]?.orders?.package_title || '')
     const pkgB = getShortPackageName(groupB[0]?.orders?.package_title || '')
@@ -191,7 +184,7 @@ export async function exportStyledDispatchExcel(
   wb.creator = 'DietBox'
   wb.created = new Date()
 
-  const ws = wb.addWorksheet(`SEVKİYAT_${selectedDate}`, {
+  const ws = wb.addWorksheet(`URETIM_${selectedDate}`, {
     pageSetup: {
       paperSize: 9, // A4
       orientation: 'landscape',
@@ -218,23 +211,17 @@ export async function exportStyledDispatchExcel(
     'KALORİ / DİYETİSYEN',
     'ÖZELLEŞTİRME / ÖĞÜN',
     'NOTLAR (MUTFAK / ALERJEN)',
-    'TELEFON',
-    'İLÇE / MAHALLE & AÇIK ADRES',
-    'KURYE NOTU',
     'SİPARİŞ NO',
   ]
 
   ws.columns = [
-    { width: 10 }, // 1: ADET
-    { width: 18 }, // 2: AD SOYAD
-    { width: 20 }, // 3: PAKET
-    { width: 15 }, // 4: KALORİ / DİYETİSYEN
-    { width: 18 }, // 5: ÖZELLEŞTİRME / ÖĞÜN
-    { width: 19 }, // 6: NOTLAR (MUTFAK / ALERJEN)
-    { width: 14 }, // 7: TELEFON
-    { width: 32 }, // 8: İLÇE / MAHALLE & AÇIK ADRES
-    { width: 20 }, // 9: KURYE NOTU
-    { width: 12 }, // 10: SİPARİŞ NO
+    { width: 12 }, // 1: ADET
+    { width: 22 }, // 2: AD SOYAD
+    { width: 26 }, // 3: PAKET
+    { width: 20 }, // 4: KALORİ / DİYETİSYEN
+    { width: 24 }, // 5: ÖZELLEŞTİRME / ÖĞÜN
+    { width: 32 }, // 6: NOTLAR (MUTFAK / ALERJEN)
+    { width: 14 }, // 7: SİPARİŞ NO
   ]
 
   const thinBorder: Partial<ExcelJS.Borders> = {
@@ -247,7 +234,7 @@ export async function exportStyledDispatchExcel(
   // 1. Satır: Üst Başlık
   ws.mergeCells(1, 1, 1, headers.length)
   const titleCell = ws.getCell('A1')
-  titleCell.value = toUpperTR(`DIETBOX GÜNLÜK MUTFAK & SEVKİYAT LİSTESİ — ${selectedDate}`)
+  titleCell.value = toUpperTR(`DIETBOX GÜNLÜK ÜRETİM (MUTFAK) LİSTESİ — ${selectedDate}`)
   titleCell.font = { name: 'Calibri', bold: true, size: 13, color: { argb: 'FFFFFFFF' } }
   titleCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF0D1F18' } }
   titleCell.alignment = { horizontal: 'center', vertical: 'middle' }
@@ -257,7 +244,7 @@ export async function exportStyledDispatchExcel(
   ws.mergeCells(2, 1, 2, headers.length)
   const legendCell = ws.getCell('A2')
   legendCell.value = toUpperTR(
-    'RENK BİLGİLENDİRME: SARI HÜCRE = SON 48 SAATTE ADRES / PAKET / KALORİ DEĞİŞİKLİĞİ VEYA 1 GÜNLÜK GEÇİCİ ADRES'
+    'RENK BİLGİLENDİRME: SARI HÜCRE = SON 48 SAATTE PAKET VEYA KALORİ DEĞİŞİKLİĞİ'
   )
   legendCell.font = { name: 'Calibri', italic: true, size: 8, color: { argb: 'FF475569' } }
   legendCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF8FAFC' } }
@@ -286,24 +273,9 @@ export async function exportStyledDispatchExcel(
     const dietitianInfo = extractDietitianAndCalorieNote(order)
     const customInfo = extractCustomizationNote(order)
     const allergenNote = (order.order_note || '').trim() || '-'
-    const courierNote = (order.courier_note || '').trim() || '-'
-
-    // Seçili gün için 1 günlük geçici adres varsa ana adres yerine onu bas
-    const tempAddrForDay = String(order?.temp_address_changes?.[selectedDate] || '').trim()
-    const regionLine = [order.district_name, order.neighborhood_name].filter(Boolean).join(' / ')
-    const addressBlock = tempAddrForDay
-      ? tempAddrForDay
-      : [regionLine, order.full_address || ''].filter(Boolean).join('\n')
 
     const pkgChanged = isRecentlyChanged(order, 'package', selectedDate)
     const calChanged = isRecentlyChanged(order, 'calorie', selectedDate)
-    const addrChanged = isRecentlyChanged(order, 'address', selectedDate) || Boolean(tempAddrForDay)
-
-    const addressCellText = tempAddrForDay
-      ? `[1 GÜNLÜK ADRES]\n${addressBlock}`
-      : addrChanged
-      ? `[ADRES DEĞİŞTİ]\n${addressBlock}`
-      : addressBlock
 
     const row = ws.addRow([
       toUpperTR(qty > 1 ? `${qty} PAKET\n(ÇİFT)` : '1 PAKET'),
@@ -312,22 +284,18 @@ export async function exportStyledDispatchExcel(
       toUpperTR(calChanged ? `${dietitianInfo}\n(KALORİ DEĞİŞTİ)` : dietitianInfo),
       toUpperTR(customInfo),
       toUpperTR(allergenNote),
-      toUpperTR(order.customer_phone || '-'),
-      toUpperTR(addressCellText),
-      toUpperTR(courierNote),
       toUpperTR(order.order_number || '-'),
     ])
 
     const lineEstimate = Math.max(
       2,
-      Math.ceil(addressBlock.length / 32) + (addrChanged ? 2 : 1),
-      Math.ceil(courierNote.length / 20)
+      Math.ceil(allergenNote.length / 30) + 1,
+      Math.ceil(customInfo.length / 22) + 1
     )
-    row.height = Math.max(28, lineEstimate * 13)
+    row.height = Math.max(26, lineEstimate * 13)
 
     const isDouble = qty > 1
     const hasAllergen = allergenNote !== '-'
-    const hasCourierNote = courierNote !== '-'
 
     row.eachCell({ includeEmpty: true }, (cell, colNumber) => {
       let fgColor = 'FFFFFFFF'
@@ -342,22 +310,14 @@ export async function exportStyledDispatchExcel(
         fgColor = 'FFFDE047'
         fontColor = 'FF713F12'
         isBold = true
-      } else if (colNumber === 8 && addrChanged) {
-        fgColor = 'FFFDE047'
-        fontColor = 'FF713F12'
-        isBold = true
-      } else if (
-        (colNumber === 1 && isDouble) ||
-        (colNumber === 6 && hasAllergen) ||
-        (colNumber === 9 && hasCourierNote)
-      ) {
+      } else if ((colNumber === 1 && isDouble) || (colNumber === 6 && hasAllergen)) {
         isBold = true
       }
 
-      cell.font = { name: 'Calibri', bold: isBold, size: 9, color: { argb: fontColor } }
+      cell.font = { name: 'Calibri', bold: isBold, size: 9.5, color: { argb: fontColor } }
       cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: fgColor } }
       cell.alignment = {
-        horizontal: colNumber === 1 || colNumber === 10 ? 'center' : 'left',
+        horizontal: colNumber === 1 || colNumber === 7 ? 'center' : 'left',
         vertical: 'middle',
         wrapText: true,
       }
@@ -372,7 +332,7 @@ export async function exportStyledDispatchExcel(
   const url = URL.createObjectURL(blob)
   const link = document.createElement('a')
   link.href = url
-  link.download = `DietBox_Sevkiyat_${selectedDate}.xlsx`
+  link.download = `DietBox_Uretim_${selectedDate}.xlsx`
   document.body.appendChild(link)
   link.click()
   document.body.removeChild(link)

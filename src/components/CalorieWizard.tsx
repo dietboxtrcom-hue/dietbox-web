@@ -85,32 +85,35 @@ export default function CalorieWizard({ packages }: Props) {
   return (
     <section
       id="kalori-sihirbazi"
-      className="py-16 bg-emerald-950 text-white rounded-3xl my-12 px-6 md:px-12 shadow-2xl"
+      className="py-12 sm:py-16 bg-gradient-to-br from-[#f2faf6] via-white to-[#fdf9ee] text-slate-900 rounded-[2.25rem] my-12 px-6 md:px-12 border border-[#51a885]/25 shadow-[0_20px_50px_rgba(81,168,133,0.10)]"
     >
       <div className="max-w-5xl mx-auto grid grid-cols-1 lg:grid-cols-12 gap-10 items-center">
         <div className="lg:col-span-7 space-y-6">
-          <div className="inline-flex items-center gap-2 bg-emerald-800/60 border border-emerald-600/40 px-4 py-1.5 rounded-full text-emerald-200 text-sm font-medium">
+          <div className="inline-flex items-center gap-2 bg-[#51a885]/12 border border-[#51a885]/30 px-4 py-1.5 rounded-full text-[#2f6f55] text-xs sm:text-sm font-bold">
             <PineappleIcon className="w-4 h-4" />
             Akıllı Paket Öneri Sihirbazı
           </div>
-          <h2 className="text-3xl md:text-4xl font-bold tracking-tight">
+
+          <h2 className="text-3xl md:text-4xl font-black tracking-tight text-slate-900">
             Size En Uygun Diyet Paketini 10 Saniyede Bulalım
           </h2>
-          <p className="text-emerald-200/80 text-base leading-relaxed">
-            Boy, kilo ve beslenme hedefinizi girin; algoritmamız günlük kalori ihtiyacınızı hesaplayarak size en uygun taze yemek paketini önersin.
+
+          <p className="text-slate-600 text-sm sm:text-base leading-relaxed">
+            Boy, kilo ve beslenme hedefinizi girin; algoritmamız günlük kalori ihtiyacınızı
+            hesaplayarak size en uygun taze yemek paketini önersin.
           </p>
 
           <form onSubmit={handleCalculate} className="grid grid-cols-2 sm:grid-cols-4 gap-4 pt-2">
             <div className="col-span-2 sm:col-span-2">
-              <label className="block text-xs text-emerald-300 mb-1">Cinsiyet</label>
-              <div className="grid grid-cols-2 gap-2 bg-emerald-900/60 p-1 rounded-xl border border-emerald-800">
+              <label className="block text-xs font-bold text-slate-600 mb-1.5">Cinsiyet</label>
+              <div className="grid grid-cols-2 gap-1.5 bg-white p-1 rounded-xl border border-slate-200 shadow-xs">
                 <button
                   type="button"
                   onClick={() => setGender('female')}
-                  className={`py-2 rounded-lg text-sm font-medium transition cursor-pointer ${
+                  className={`py-2 rounded-lg text-sm font-bold transition cursor-pointer ${
                     gender === 'female'
-                      ? 'bg-emerald-500 text-slate-950 font-semibold'
-                      : 'text-emerald-200'
+                      ? 'bg-[#51a885] text-white shadow-xs'
+                      : 'text-slate-600 hover:bg-slate-50'
                   }`}
                 >
                   Kadın
@@ -118,10 +121,10 @@ export default function CalorieWizard({ packages }: Props) {
                 <button
                   type="button"
                   onClick={() => setGender('male')}
-                  className={`py-2 rounded-lg text-sm font-medium transition cursor-pointer ${
+                  className={`py-2 rounded-lg text-sm font-bold transition cursor-pointer ${
                     gender === 'male'
-                      ? 'bg-emerald-500 text-slate-950 font-semibold'
-                      : 'text-emerald-200'
+                      ? 'bg-[#51a885] text-white shadow-xs'
+                      : 'text-slate-600 hover:bg-slate-50'
                   }`}
                 >
                   Erkek
@@ -130,53 +133,53 @@ export default function CalorieWizard({ packages }: Props) {
             </div>
 
             <div className="col-span-2 sm:col-span-2">
-              <label className="block text-xs text-emerald-300 mb-1">Hedefiniz</label>
+              <label className="block text-xs font-bold text-slate-600 mb-1.5">Hedefiniz</label>
               <select
                 value={goal}
                 onChange={(e) => setGoal(e.target.value as 'lose' | 'fasting' | 'muscle')}
-                className="w-full bg-emerald-900/60 border border-emerald-800 rounded-xl px-3 py-2.5 text-sm text-white focus:outline-none focus:border-emerald-400"
+                className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2.5 text-sm font-semibold text-slate-800 shadow-xs focus:outline-none focus:border-[#51a885] focus:ring-2 focus:ring-[#51a885]/15"
               >
                 <option value="lose">Sağlıklı Kilo Verme (Dengeli)</option>
                 <option value="fasting">Aralıklı Oruç (IF 16:8 Hızlı Yağ Yakımı)</option>
-                <option value="muscle">Kas Kütlesi & Sporcu Beslenmesi</option>
+                <option value="muscle">Kas Kütlesi &amp; Sporcu Beslenmesi</option>
               </select>
             </div>
 
             <div>
-              <label className="block text-xs text-emerald-300 mb-1">Boyunuz (Cm)</label>
+              <label className="block text-xs font-bold text-slate-600 mb-1.5">Boyunuz (Cm)</label>
               <input
                 type="number"
                 min={130}
                 max={220}
                 value={height}
                 onChange={(e) => setHeight(Number(e.target.value))}
-                className="w-full bg-emerald-900/60 border border-emerald-800 rounded-xl px-3 py-2.5 text-sm text-white focus:outline-none focus:border-emerald-400"
+                className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2.5 text-sm font-bold text-slate-900 shadow-xs focus:outline-none focus:border-[#51a885] focus:ring-2 focus:ring-[#51a885]/15"
                 required
               />
             </div>
 
             <div>
-              <label className="block text-xs text-emerald-300 mb-1">Kilonuz (Kg)</label>
+              <label className="block text-xs font-bold text-slate-600 mb-1.5">Kilonuz (Kg)</label>
               <input
                 type="number"
                 min={35}
                 max={200}
                 value={weight}
                 onChange={(e) => setWeight(Number(e.target.value))}
-                className="w-full bg-emerald-900/60 border border-emerald-800 rounded-xl px-3 py-2.5 text-sm text-white focus:outline-none focus:border-emerald-400"
+                className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2.5 text-sm font-bold text-slate-900 shadow-xs focus:outline-none focus:border-[#51a885] focus:ring-2 focus:ring-[#51a885]/15"
                 required
               />
             </div>
 
             <div>
-              <label className="block text-xs text-emerald-300 mb-1">Yaşınız</label>
+              <label className="block text-xs font-bold text-slate-600 mb-1.5">Yaşınız</label>
               <input
                 type="number"
                 min={15}
                 max={90}
                 value={age}
                 onChange={(e) => setAge(Number(e.target.value))}
-                className="w-full bg-emerald-900/60 border border-emerald-800 rounded-xl px-3 py-2.5 text-sm text-white focus:outline-none focus:border-emerald-400"
+                className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2.5 text-sm font-bold text-slate-900 shadow-xs focus:outline-none focus:border-[#51a885] focus:ring-2 focus:ring-[#51a885]/15"
                 required
               />
             </div>
@@ -185,7 +188,7 @@ export default function CalorieWizard({ packages }: Props) {
               <button
                 type="button"
                 onClick={calculateNow}
-                className="w-full bg-emerald-400 hover:bg-emerald-300 text-slate-950 font-bold py-2.5 px-4 rounded-xl transition flex items-center justify-center gap-2 text-sm cursor-pointer"
+                className="w-full bg-[#eab130] hover:bg-[#d89f1f] text-slate-950 font-black py-2.5 px-4 rounded-xl shadow-sm transition flex items-center justify-center gap-2 text-sm cursor-pointer"
               >
                 <Calculator className="w-4 h-4" />
                 Hesapla
@@ -197,19 +200,19 @@ export default function CalorieWizard({ packages }: Props) {
         {/* Sonuç Kartı */}
         <div className="lg:col-span-5">
           {result ? (
-            <div className="bg-white text-slate-900 rounded-2xl p-6 shadow-xl border border-emerald-200 space-y-4">
+            <div className="bg-white text-slate-900 rounded-2xl p-6 shadow-xl border border-[#51a885]/25 space-y-4">
               <div className="flex items-center justify-between border-b border-slate-100 pb-3">
                 <div>
                   <span className="text-xs uppercase tracking-wider text-slate-400 font-semibold">
                     VKİ Skorunuz ({result.bmiStatus})
                   </span>
-                  <p className="text-2xl font-extrabold text-slate-800">{result.bmi}</p>
+                  <p className="text-2xl font-extrabold text-slate-900">{result.bmi}</p>
                 </div>
                 <div className="text-right">
                   <span className="text-xs uppercase tracking-wider text-slate-400 font-semibold">
                     Önerilen Günlük Hedef
                   </span>
-                  <p className="text-2xl font-extrabold text-emerald-600">
+                  <p className="text-2xl font-extrabold text-[#51a885]">
                     ~{result.targetCalories} kcal
                   </p>
                 </div>
@@ -217,7 +220,7 @@ export default function CalorieWizard({ packages }: Props) {
 
               {result.recommendedPkg ? (
                 <div className="space-y-2">
-                  <div className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-700 bg-emerald-50 px-2.5 py-1 rounded-md">
+                  <div className="inline-flex items-center gap-1.5 text-xs font-bold text-[#2f6f55] bg-[#51a885]/12 px-2.5 py-1 rounded-md">
                     <CheckCircle2 className="w-3.5 h-3.5" />
                     SİZİN İÇİN ÖNERİLEN PAKET
                   </div>
@@ -236,9 +239,9 @@ export default function CalorieWizard({ packages }: Props) {
                     </span>
                     <Link
                       href={`/paketler/${result.recommendedPkg.slug}?height=${height}&weight=${weight}`}
-                      className="inline-flex items-center gap-2 bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold px-4 py-2.5 rounded-xl transition"
+                      className="inline-flex items-center gap-2 bg-[#51a885] hover:bg-[#3b8265] text-white text-sm font-bold px-4 py-2.5 rounded-xl transition"
                     >
-                      Paketi Seç & İlerle
+                      Paketi Seç &amp; İlerle
                       <ArrowRight className="w-4 h-4" />
                     </Link>
                   </div>
@@ -250,10 +253,13 @@ export default function CalorieWizard({ packages }: Props) {
               )}
             </div>
           ) : (
-            <div className="bg-emerald-900/40 border border-emerald-800/80 rounded-2xl p-8 text-center space-y-3">
-              <Calculator className="w-10 h-10 text-emerald-400 mx-auto opacity-80" />
-              <p className="text-emerald-100 font-medium">
-                Bilgilerinizi girip <strong>Hesapla</strong> butonuna tıkladığınızda size özel paket önerimiz burada görünecektir.
+            <div className="bg-white/90 border border-[#51a885]/25 rounded-2xl p-8 text-center space-y-3 shadow-sm">
+              <div className="w-14 h-14 rounded-2xl bg-[#51a885]/12 text-[#51a885] flex items-center justify-center mx-auto">
+                <Calculator className="w-7 h-7" />
+              </div>
+              <p className="text-slate-600 text-sm font-medium leading-relaxed">
+                Bilgilerinizi girip <strong className="text-slate-900">Hesapla</strong> butonuna
+                tıkladığınızda size özel paket önerimiz burada görünecektir.
               </p>
             </div>
           )}

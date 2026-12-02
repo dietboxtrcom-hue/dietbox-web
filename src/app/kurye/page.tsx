@@ -4,7 +4,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
 import ExcelJS from 'exceljs'
-import { addDays, format, parseISO } from 'date-fns'
+import { addDays, differenceInCalendarDays, format, parseISO } from 'date-fns'
 import { createClient } from '@/lib/supabase/client'
 import { getIstanbulNow } from '@/lib/calendar-engine'
 import {
@@ -28,6 +28,7 @@ interface BlueCabRow {
   not: string
   firma: string
   isTempAddress: boolean
+  isAddressChanged: boolean
   packageQuantity: number
 }
 
@@ -39,14 +40,26 @@ function formatDateTR(dateStr: string): string {
   }
 }
 
+function isAddressRecentlyChanged(order: any, targetDateStr: string): boolean {
+  const changedAt = order?.changed_fields?.address
+  if (!changedAt || !targetDateStr) return false
+  try {
+    const diff = differenceInCalendarDays(
+      parseISO(targetDateStr),
+      parseISO(String(changedAt).slice(0, 10))
+    )
+    return diff >= 0 && diff <= 2
+  } catch {
+    return false
+  }
+}
+
 export default function KuryeBlueCabExportPage() {
   const [selectedDate, setSelectedDate] = useState<string>('')
   const [deliveries, setDeliveries] = useState<any[]>([])
   const [loading, setLoading] = useState<boolean>(true)
   const [exporting, setExporting] = useState<boolean>(false)
   const [search, setSearch] = useState<string>('')
-
-  // İndirmeden önce satır bazlı anlık SAAT / NOT düzenlemeleri
   const [overrides, setOverrides] = useState<Record<string, { saat?: string; not?: string }>>({})
 
   useEffect(() => {
@@ -80,7 +93,6 @@ export default function KuryeBlueCabExportPage() {
     }
   }, [selectedDate])
 
-  // Blue Cab şablonuna birebir uygun satır listesi
   const rows: BlueCabRow[] = useMemo(() => {
     const sorted = [...deliveries].sort((a, b) => {
       const distA = String(a.orders?.district_name || '')
@@ -108,6 +120,8 @@ export default function KuryeBlueCabExportPage() {
         ? `${neigh} ${baseAddr}`.trim()
         : baseAddr
 
+      const isAddressChanged = Boolean(tempAddr) || isAddressRecentlyChanged(order, selectedDate)
+
       const qty = Number(item.package_quantity || 1)
       const noteParts: string[] = []
       if (qty > 1) noteParts.push(`${qty} PAKET (C.TESİ ÇİFT)`)
@@ -129,6 +143,7 @@ export default function KuryeBlueCabExportPage() {
         not: ov.not !== undefined ? ov.not : defaultNot,
         firma: 'DİETBOX',
         isTempAddress: Boolean(tempAddr),
+        isAddressChanged,
         packageQuantity: qty,
       }
     })
@@ -152,12 +167,16 @@ export default function KuryeBlueCabExportPage() {
     [rows]
   )
 
+  const changedAddressCount = useMemo(
+    () => rows.filter((r) => r.isAddressChanged).length,
+    [rows]
+  )
+
   const handleSetQuickDate = (offsetDays: number) => {
     const base = getIstanbulNow().istanbulDayStart
     setSelectedDate(format(addDays(base, offsetDays), 'yyyy-MM-dd'))
   }
 
-  // Blue Cab'e doğrudan yüklenebilir birebir Excel (.xlsx) çıktısı
   const handleDownloadBlueCabExcel = async () => {
     if (rows.length === 0) return
     setExporting(true)
@@ -166,7 +185,6 @@ export default function KuryeBlueCabExportPage() {
       wb.creator = 'DietBox'
       wb.created = new Date()
 
-      // Blue Cab şablonundaki birebir sekme adı ve sütun genişlikleri
       const ws = wb.addWorksheet('Sayfa2', {
         pageSetup: {
           paperSize: 9,
@@ -195,7 +213,6 @@ export default function KuryeBlueCabExportPage() {
         right: { style: 'thin', color: { argb: 'FFCBD5E1' } },
       }
 
-      // 1. Satır: Sarı Başlık Satırı (Blue Cab formatı)
       const headers = ['SIRA', 'SEMT', 'SAAT', 'AD SOYAD', 'TEL', 'ADRES', 'NOT', 'FİRMA']
       const headerRow = ws.getRow(1)
       headerRow.height = 22
@@ -211,7 +228,6 @@ export default function KuryeBlueCabExportPage() {
         cell.border = thinBorder
       })
 
-      // Veri Satırları
       rows.forEach((r, idx) => {
         const row = ws.addRow([
           idx + 1,
@@ -223,12 +239,25 @@ export default function KuryeBlueCabExportPage() {
           r.not || '',
           r.firma,
         ])
-        row.height = 20
+        row.height = 22
 
         row.eachCell({ includeEmpty: true }, (cell, colNumber) => {
-          cell.font = { name: 'Calibri', size: 10, color: { argb: 'FF000000' } }
+          const highlightCell = r.isAddressChanged && (colNumber === 2 || colNumber === 4 || colNumber === 6)
+
+          cell.font = {
+            name: 'Calibri',
+            bold: highlightCell,
+            size: 10,
+            color: { argb: highlightCell ? 'FF713F12' : 'FF000000' },
+          }
+          if (highlightCell) {
+            cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFDE047' } }
+          }
           cell.alignment = {
-            horizontal: colNumber === 1 || colNumber === 3 || colNumber === 5 || colNumber === 8 ? 'center' : 'left',
+            horizontal:
+              colNumber === 1 || colNumber === 3 || colNumber === 5 || colNumber === 8
+                ? 'center'
+                : 'left',
             vertical: 'middle',
             wrapText: colNumber === 6 || colNumber === 7,
           }
@@ -256,7 +285,6 @@ export default function KuryeBlueCabExportPage() {
   return (
     <main className="min-h-screen bg-slate-100 text-slate-900 p-4 sm:p-8">
       <div className="max-w-[1440px] mx-auto space-y-5">
-        {/* ÜST BAR */}
         <div className="bg-[#0d1f18] text-white rounded-3xl p-5 sm:p-6 shadow-lg flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-3.5">
             <div className="w-12 h-12 rounded-2xl bg-emerald-500/20 border border-emerald-400/30 flex items-center justify-center text-[#eab130] shrink-0">
@@ -294,7 +322,6 @@ export default function KuryeBlueCabExportPage() {
           </div>
         </div>
 
-        {/* TARİH SEÇİMİ & ÖZET KARTLARI */}
         <div className="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm flex flex-wrap items-center justify-between gap-4">
           <div className="flex flex-wrap items-center gap-2.5">
             <div className="flex items-center gap-2 bg-slate-50 border border-slate-300 rounded-xl px-3 py-2">
@@ -332,10 +359,16 @@ export default function KuryeBlueCabExportPage() {
             </button>
           </div>
 
-          <div className="flex flex-wrap items-center gap-3">
+          <div className="flex flex-wrap items-center gap-2.5">
             <div className="bg-emerald-50 border border-emerald-200 px-3.5 py-2 rounded-xl text-xs font-bold text-emerald-900">
               {rows.length} Adres • {totalPackages} Paket (DİETBOX)
             </div>
+
+            {changedAddressCount > 0 && (
+              <div className="bg-yellow-200 border border-yellow-400 px-3.5 py-2 rounded-xl text-xs font-extrabold text-yellow-950">
+                {changedAddressCount} Adres Değişikliği (Sarı Vurgulu)
+              </div>
+            )}
 
             <div className="relative w-full sm:w-64">
               <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
@@ -350,7 +383,6 @@ export default function KuryeBlueCabExportPage() {
           </div>
         </div>
 
-        {/* BLUE CAB FORMATINDA ÖNİZLEME TABLOSU */}
         <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-x-auto">
           {loading ? (
             <div className="p-12 text-center text-sm text-slate-500 font-semibold">
@@ -376,7 +408,14 @@ export default function KuryeBlueCabExportPage() {
               </thead>
               <tbody className="divide-y divide-slate-200">
                 {filteredRows.map((row) => (
-                  <tr key={row.id} className="hover:bg-slate-50">
+                  <tr
+                    key={row.id}
+                    className={
+                      row.isAddressChanged
+                        ? 'bg-yellow-100/90 hover:bg-yellow-100'
+                        : 'hover:bg-slate-50'
+                    }
+                  >
                     <td className="p-2.5 text-center font-bold text-slate-500">{row.sira}</td>
                     <td className="p-2.5 font-extrabold text-slate-900">{row.semt}</td>
                     <td className="p-2">
@@ -392,18 +431,22 @@ export default function KuryeBlueCabExportPage() {
                               [row.id]: { ...prev[row.id], saat: e.target.value },
                             }))
                           }
-                          className="w-full border border-slate-200 focus:border-emerald-500 rounded-lg pl-6 pr-2 py-1 text-[11px] font-semibold bg-slate-50/50 focus:bg-white focus:outline-none"
+                          className="w-full border border-slate-200 focus:border-emerald-500 rounded-lg pl-6 pr-2 py-1 text-[11px] font-semibold bg-white/80 focus:bg-white focus:outline-none"
                         />
                       </div>
                     </td>
                     <td className="p-2.5 font-bold text-slate-900">{row.adSoyad}</td>
                     <td className="p-2.5 font-mono text-[11px] whitespace-nowrap">{row.tel}</td>
-                    <td className="p-2.5 text-slate-700">
-                      {row.isTempAddress && (
-                        <span className="inline-block mr-1.5 bg-indigo-100 text-indigo-800 text-[10px] font-extrabold px-1.5 py-0.5 rounded">
+                    <td className="p-2.5 text-slate-800 font-medium">
+                      {row.isTempAddress ? (
+                        <span className="inline-block mr-1.5 bg-indigo-600 text-white text-[10px] font-extrabold px-1.5 py-0.5 rounded">
                           1 Günlük Adres
                         </span>
-                      )}
+                      ) : row.isAddressChanged ? (
+                        <span className="inline-block mr-1.5 bg-amber-600 text-white text-[10px] font-extrabold px-1.5 py-0.5 rounded">
+                          Adres Değişti
+                        </span>
+                      ) : null}
                       {row.adres}
                     </td>
                     <td className="p-2">
@@ -417,7 +460,7 @@ export default function KuryeBlueCabExportPage() {
                             [row.id]: { ...prev[row.id], not: e.target.value },
                           }))
                         }
-                        className="w-full border border-slate-200 focus:border-emerald-500 rounded-lg px-2 py-1 text-[11px] font-semibold text-red-700 bg-slate-50/50 focus:bg-white focus:outline-none"
+                        className="w-full border border-slate-200 focus:border-emerald-500 rounded-lg px-2 py-1 text-[11px] font-semibold text-red-700 bg-white/80 focus:bg-white focus:outline-none"
                       />
                     </td>
                     <td className="p-2.5 text-center">
