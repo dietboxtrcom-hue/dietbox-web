@@ -56,6 +56,21 @@ function formatDateTR(dateStr?: string | null): string {
   }
 }
 
+function formatDateTimeTR(dateStr?: string | null): string {
+  if (!dateStr) return '-'
+  try {
+    return new Date(dateStr).toLocaleString('tr-TR', {
+      day: '2-digit',
+      month: '2-digit',
+      year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+    })
+  } catch {
+    return String(dateStr)
+  }
+}
+
 function hasFixedDaysInTitle(title: string): boolean {
   return /\b\d+\s*(günlük|gunluk|gün|gun)\b/i.test(String(title || ''))
 }
@@ -170,6 +185,7 @@ export default function MemberTrackingBoard({
     if (q) {
       list = list.filter(
         (o) =>
+          (o.order_number || '').toLowerCase().includes(q) ||
           (o.customer_name || '').toLowerCase().includes(q) ||
           (o.customer_phone || '').toLowerCase().includes(q) ||
           (o.shortPackage || '').toLowerCase().includes(q) ||
@@ -394,7 +410,7 @@ export default function MemberTrackingBoard({
           <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
           <input
             type="text"
-            placeholder="Üye adı, paket, not ara..."
+            placeholder="Üye adı, DB- no, paket, not ara..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             className="w-full border border-slate-300 rounded-xl pl-9 pr-3 py-2 text-xs"
@@ -431,9 +447,21 @@ export default function MemberTrackingBoard({
                 <tr key={o.id} className="hover:bg-slate-50/70">
                   <td className="p-3">
                     <strong className="text-slate-900 text-sm block">{o.customer_name}</strong>
-                    <span className="text-[11px] text-slate-500">
+                    <span className="text-[11px] text-slate-500 block">
                       {o.customer_phone} • {o.district_name}
                     </span>
+                    <div className="flex flex-wrap items-center gap-1.5 mt-1">
+                      {o.order_number && (
+                        <span className="text-[10px] font-extrabold bg-slate-100 text-slate-700 border border-slate-200 px-1.5 py-0.5 rounded">
+                          {o.order_number}
+                        </span>
+                      )}
+                      {o.created_at && (
+                        <span className="text-[10px] font-medium text-slate-400">
+                          Sipariş: {formatDateTimeTR(o.created_at)}
+                        </span>
+                      )}
+                    </div>
                   </td>
 
                   <td className="p-3 whitespace-nowrap">
