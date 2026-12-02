@@ -68,7 +68,7 @@ export default function PackageConfigurator({
   const [addedToCartBanner, setAddedToCartBanner] = useState<boolean>(false)
   const [cartCount, setCartCount] = useState<number>(0)
 
-  // Paket türü kontrolleri (Detoks / Ofis / Aralıklı Oruç / Glutensiz / Laktozsuz-Süt Ürünsüz)
+  // Paket türü kontrolleri
   const titleLower = (pkg.title || '').toLocaleLowerCase('tr-TR')
   const categoryLower = ((pkg as any).category || '').toLocaleLowerCase('tr-TR')
   const slugLower = (pkg.slug || '').toLowerCase()
@@ -104,12 +104,23 @@ export default function PackageConfigurator({
   const isGlutenFree =
     titleLower.includes('glutensiz') || slugLower.includes('glutensiz')
 
-  // Glutensiz, Glutensiz Ofis ve Glutensiz Aralıklı Oruç paketlerinde Beslenme Hassasiyeti (Laktozsuz/Süt Ürünsüz) kapalı
+  const isPregnantOrProtein =
+    titleLower.includes('hamile') ||
+    titleLower.includes('emziren') ||
+    titleLower.includes('protein') ||
+    slugLower.includes('hamile') ||
+    slugLower.includes('emziren') ||
+    slugLower.includes('protein')
+
+  // Glutensiz, Glutensiz Ofis ve Glutensiz Aralıklı Oruç paketlerinde Beslenme Hassasiyeti kapalı
   const showDietAddonOption = !isAlreadyLactoseOrDairyFree && !(isGlutenFree && !isDetox)
+  const showGlutenFreeAddonOption = showDietAddonOption && isPregnantOrProtein && !isGlutenFree
   const showMealRemovalOption = !isDetox && !isOffice
 
   // Özelleştirme State'leri
-  const [dietAddon, setDietAddon] = useState<'none' | 'lactose_free' | 'dairy_free'>('none')
+  const [dietAddon, setDietAddon] = useState<
+    'none' | 'lactose_free' | 'dairy_free' | 'gluten_free'
+  >('none')
   const [removedMainMeals, setRemovedMainMeals] = useState<string[]>([])
   const [removedSnackOption, setRemovedSnackOption] = useState<'none' | 'no_1_snack' | 'no_2_snacks'>('none')
   const [officeVariantKey, setOfficeVariantKey] = useState<string>('single_main')
@@ -146,7 +157,6 @@ export default function PackageConfigurator({
       }))
     }
 
-    // Ofis paketlerinde aynı gün sayısı birden fazla varyasyonla kayıtlıysa tekilleştir (en düşük baz fiyatı koru)
     if (isOffice) {
       const byDays = new Map<number, (typeof list)[number]>()
       list.forEach((tier) => {
@@ -376,7 +386,7 @@ export default function PackageConfigurator({
     )
   }
 
-  // Günlük özelleştirme farklarını (Ofis Öğün + Diğer Özelleştirmeler) ayrı ayrı hesapla
+  // Günlük özelleştirme farklarını hesapla
   const { officeDailyDelta, otherDailyDelta, dailyCustomizationDelta, customizationLabels } =
     useMemo(() => {
       let officeDelta = 0
@@ -398,6 +408,9 @@ export default function PackageConfigurator({
         } else if (dietAddon === 'dairy_free') {
           otherDelta += 130
           labels.push('Süt Ürünsüz')
+        } else if (dietAddon === 'gluten_free' && showGlutenFreeAddonOption) {
+          otherDelta += 100
+          labels.push('Glutensiz')
         }
       }
 
@@ -436,6 +449,7 @@ export default function PackageConfigurator({
       isOffice,
       officeVariantKey,
       showDietAddonOption,
+      showGlutenFreeAddonOption,
       dietAddon,
       showMealRemovalOption,
       isIntermittentFasting,
@@ -547,6 +561,16 @@ export default function PackageConfigurator({
     if (!pushCurrentSelectionToCart()) return
     router.push('/odeme')
   }
+
+  // Beslenme hassasiyeti seçenekleri (Hamile/Emziren ve Protein+ için +Glutensiz)
+  const dietSensitivityOptions = [
+    { key: 'none', label: 'Standart', priceText: 'Dahil' },
+    { key: 'lactose_free', label: 'Laktozsuz', priceText: '+100 ₺ / gün' },
+    { key: 'dairy_free', label: 'Süt Ürünsüz', priceText: '+130 ₺ / gün' },
+    ...(showGlutenFreeAddonOption
+      ? [{ key: 'gluten_free', label: 'Glutensiz', priceText: '+100 ₺ / gün' }]
+      : []),
+  ]
 
   // Ara öğün çıkartma seçenekleri (Aralıklı oruçta sadece Standart ve 1 Ara Öğünsüz)
   const snackRemovalOptions = isIntermittentFasting
@@ -809,7 +833,7 @@ export default function PackageConfigurator({
           </div>
         )}
 
-        {/* PAKET ÖZELLEŞTİRME (LAKTOZSUZ / SÜT ÜRÜNSÜZ & ÖĞÜN ÇIKARTMA) */}
+        {/* PAKET ÖZELLEŞTİRME (LAKTOZSUZ / SÜT ÜRÜNSÜZ / GLUTENSİZ & ÖĞÜN ÇIKARTMA) */}
         {(showDietAddonOption || showMealRemovalOption) && (
           <div className="pt-4 border-t border-slate-100 space-y-4">
             <div className="flex items-center justify-between">
@@ -836,12 +860,12 @@ export default function PackageConfigurator({
                 <span className="block text-xs font-semibold text-slate-600">
                   Beslenme Hassasiyeti Tercihi
                 </span>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                  {[
-                    { key: 'none', label: 'Standart', priceText: 'Dahil' },
-                    { key: 'lactose_free', label: 'Laktozsuz', priceText: '+100 ₺ / gün' },
-                    { key: 'dairy_free', label: 'Süt Ürünsüz', priceText: '+130 ₺ / gün' },
-                  ].map((opt) => {
+                <div
+                  className={`grid grid-cols-2 gap-2 ${
+                    showGlutenFreeAddonOption ? 'sm:grid-cols-4' : 'sm:grid-cols-3'
+                  }`}
+                >
+                  {dietSensitivityOptions.map((opt) => {
                     const active = dietAddon === opt.key
                     return (
                       <button

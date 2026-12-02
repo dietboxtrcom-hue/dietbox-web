@@ -30,19 +30,33 @@ export async function POST(request: Request) {
       .digest('base64')
 
     if (hash !== expectedHash) {
-      return new NextResponse('PAYTR notification failed: bad hash', { status: 400 })
+      return new NextResponse('PAYTR notification failed: bad hash', {
+        status: 400,
+        headers: { 'Content-Type': 'text/plain' },
+      })
     }
 
-    // DB123456 -> DB-123456 eşleştirmesi
-    const formattedOrderNo = merchant_oid.startsWith('DB') && !merchant_oid.includes('-')
-      ? `DB-${merchant_oid.slice(2)}`
-      : merchant_oid
+    // DB10001 -> DB-10001 eşleştirmesi
+    const formattedOrderNo =
+      merchant_oid.startsWith('DB') && !merchant_oid.includes('-')
+        ? `DB-${merchant_oid.slice(2)}`
+        : merchant_oid
 
     if (status === 'success') {
-      await supabase
+      const { data: updatedOrders } = await supabase
         .from('orders')
         .update({ payment_status: 'paid', status: 'active' })
         .or(`order_number.eq.${formattedOrderNo},order_number.eq.${merchant_oid}`)
+        .select('id')
+
+      const orderIds = (updatedOrders || []).map((o) => o.id)
+      if (orderIds.length > 0) {
+        await supabase
+          .from('order_deliveries')
+          .update({ status: 'scheduled' })
+          .in('order_id', orderIds)
+          .eq('status', 'pending_payment')
+      }
     } else {
       await supabase
         .from('orders')
@@ -51,8 +65,14 @@ export async function POST(request: Request) {
     }
 
     // PayTR mutlaka düz metin "OK" cevabı bekler
-    return new NextResponse('OK', { status: 200 })
+    return new NextResponse('OK', {
+      status: 200,
+      headers: { 'Content-Type': 'text/plain' },
+    })
   } catch {
-    return new NextResponse('ERROR', { status: 500 })
+    return new NextResponse('ERROR', {
+      status: 500,
+      headers: { 'Content-Type': 'text/plain' },
+    })
   }
 }

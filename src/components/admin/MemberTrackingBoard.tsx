@@ -136,7 +136,6 @@ export default function MemberTrackingBoard({
     }
   }, [enrichedOrders, todayStr])
 
-  // Yeni sipariş her zaman en üstte olacak şekilde (created_at DESC) sırala
   const visibleOrders = useMemo(() => {
     let list = [...enrichedOrders]
 
@@ -160,8 +159,8 @@ export default function MemberTrackingBoard({
     if (scheduleFilter !== 'all') {
       if (scheduleFilter === 'allergen') {
         list = list.filter((o) => Boolean((o.order_note || '').trim()))
-      } else if (scheduleFilter === 'expiring3') {
-        list = list.filter((o) => o.daysUntilEnd >= 0 && o.daysUntilEnd <= 3)
+      } else if (scheduleFilter === 'expiring_tomorrow') {
+        list = list.filter((o) => o.daysUntilEnd === 1)
       } else {
         list = list.filter((o) => o.delivery_schedule_type === scheduleFilter)
       }
@@ -182,7 +181,17 @@ export default function MemberTrackingBoard({
       )
     }
 
-    list.sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')))
+    // Bitiş Takibi sekmesinde paketi en erken bitecekler üstte, diğer sekmelerde yeni sipariş üstte
+    if (tab === 'ending') {
+      list.sort((a, b) => {
+        if (a.daysUntilEnd !== b.daysUntilEnd) {
+          return a.daysUntilEnd - b.daysUntilEnd
+        }
+        return String(b.created_at || '').localeCompare(String(a.created_at || ''))
+      })
+    } else {
+      list.sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')))
+    }
 
     return list
   }, [enrichedOrders, tab, scheduleFilter, search, todayStr])
@@ -299,7 +308,7 @@ export default function MemberTrackingBoard({
             Üye Takip Panosu (Başlangıç / Bitiş / Dondurma / Bakiye)
           </h2>
           <p className="text-xs text-slate-500">
-            En yeni sipariş en üstte listelenir. Adres, paket veya kalori değiştiğinde sevkiyat Excel&apos;inde ilgili hücre otomatik sarı vurgulanır.
+            Bitiş Takibi sekmesinde paketi yakında bitecekler en üstte, Yeni Başlayacaklar sekmesinde ise en yeni siparişler en üstte listelenir.
           </p>
         </div>
 
@@ -361,7 +370,7 @@ export default function MemberTrackingBoard({
         <div className="flex flex-wrap items-center gap-1.5">
           {[
             { key: 'all', label: 'Tümü' },
-            { key: 'expiring3', label: 'Son 3 Gün' },
+            { key: 'expiring_tomorrow', label: 'Yarın Son' },
             { key: 'except_sunday', label: 'Pazar Hariç' },
             { key: 'weekdays_only', label: 'H.Sonu Hariç' },
             { key: 'allergen', label: 'Notu Olanlar' },
@@ -428,19 +437,31 @@ export default function MemberTrackingBoard({
                   </td>
 
                   <td className="p-3 whitespace-nowrap">
-                    <span className="block font-bold text-slate-800">
-                      {formatDateTR(o.start_date)} &rarr;{' '}
-                      <span
-                        className={
-                          o.daysUntilEnd >= 0 && o.daysUntilEnd <= 3
-                            ? 'text-red-600 font-black'
-                            : 'text-emerald-700'
-                        }
-                      >
-                        {formatDateTR(o.estimated_end_date)}
+                    <div className="flex items-center gap-1.5">
+                      <span className="font-bold text-slate-800">
+                        {formatDateTR(o.start_date)} &rarr;{' '}
+                        <span
+                          className={
+                            o.daysUntilEnd >= 0 && o.daysUntilEnd <= 1
+                              ? 'text-red-600 font-black'
+                              : 'text-emerald-700'
+                          }
+                        >
+                          {formatDateTR(o.estimated_end_date)}
+                        </span>
                       </span>
-                    </span>
-                    <span className="text-[11px] text-slate-500">
+                      {o.daysUntilEnd === 1 && (
+                        <span className="bg-red-100 text-red-700 border border-red-200 text-[10px] font-black px-2 py-0.5 rounded-full">
+                          Yarın Son
+                        </span>
+                      )}
+                      {o.daysUntilEnd === 0 && (
+                        <span className="bg-red-600 text-white text-[10px] font-black px-2 py-0.5 rounded-full">
+                          Bugün Son
+                        </span>
+                      )}
+                    </div>
+                    <span className="text-[11px] text-slate-500 block mt-0.5">
                       {o.duration_days} Günlük • <strong>{o.remainingDays} Gün Kaldı</strong>
                       {o.frozenCount > 0 && (
                         <span className="ml-1.5 text-blue-700 font-bold">
@@ -452,7 +473,6 @@ export default function MemberTrackingBoard({
 
                   <td className="p-3">
                     <strong className="text-slate-900 block">{o.shortPackage}</strong>
-                    {/* ESKİ PAKET VARSA ALTTA FARKLI RENKTE GÖSTER */}
                     {o.previousShortPackage && (
                       <span className="inline-block mt-1 bg-purple-50 text-purple-800 border border-purple-200 text-[10px] font-bold px-2 py-0.5 rounded">
                         Eski Paket: {o.previousShortPackage}

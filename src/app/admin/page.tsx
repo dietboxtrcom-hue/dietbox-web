@@ -16,8 +16,8 @@ import MemberTrackingBoard from '@/components/admin/MemberTrackingBoard'
 import ManualOrderModal from '@/components/admin/ManualOrderModal'
 import OrderDetailModal from '@/components/admin/OrderDetailModal'
 import PopupManager from '@/components/admin/PopupManager'
-import NewsletterSubscribers from '@/components/admin/NewsletterSubscribers'
 import AddonsManager from '@/components/admin/AddonsManager'
+import NewsletterSubscribers from '@/components/admin/NewsletterSubscribers'
 import {
   LayoutDashboard,
   Truck,
@@ -168,6 +168,12 @@ export default function AdminDashboardPage() {
   const [editingSlide, setEditingSlide] = useState<any | null>(null)
   const [selectedCustomer, setSelectedCustomer] = useState<any | null>(null)
   const [logFilter, setLogFilter] = useState('')
+
+  // Siparişler Arama ve Sıralama State'leri
+  const [orderSearch, setOrderSearch] = useState('')
+  const [orderSort, setOrderSort] = useState<
+    'newest' | 'oldest' | 'end_date_asc' | 'start_date_desc'
+  >('newest')
 
   const [selectedCityFilter, setSelectedCityFilter] = useState<number>(1)
   const [selectedDistrictFilter, setSelectedDistrictFilter] = useState<number>(1)
@@ -361,6 +367,39 @@ export default function AdminDashboardPage() {
         )
       })
   }, [deliveries, selectedDate])
+
+  const filteredAndSortedOrders = useMemo(() => {
+    const q = orderSearch.trim().toLowerCase()
+    const filtered = orders.filter((o) => {
+      if (!q) return true
+      return (
+        (o.order_number || '').toLowerCase().includes(q) ||
+        (o.customer_name || '').toLowerCase().includes(q) ||
+        (o.customer_phone || '').toLowerCase().includes(q) ||
+        (o.customer_email || '').toLowerCase().includes(q) ||
+        (o.package_title || '').toLowerCase().includes(q) ||
+        (o.district_name || '').toLowerCase().includes(q) ||
+        (o.neighborhood_name || '').toLowerCase().includes(q)
+      )
+    })
+
+    const sorted = [...filtered]
+    if (orderSort === 'newest') {
+      sorted.sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')))
+    } else if (orderSort === 'oldest') {
+      sorted.sort((a, b) => String(a.created_at || '').localeCompare(String(b.created_at || '')))
+    } else if (orderSort === 'end_date_asc') {
+      sorted.sort((a, b) =>
+        String(a.estimated_end_date || '9999-12-31').localeCompare(
+          String(b.estimated_end_date || '9999-12-31')
+        )
+      )
+    } else if (orderSort === 'start_date_desc') {
+      sorted.sort((a, b) => String(b.start_date || '').localeCompare(String(a.start_date || '')))
+    }
+
+    return sorted
+  }, [orders, orderSearch, orderSort])
 
   const stats = useMemo(() => {
     const totalRevenue = orders.reduce((s, o) => s + Number(o.grand_total || 0), 0)
@@ -1287,16 +1326,57 @@ export default function AdminDashboardPage() {
             </div>
           )}
 
-          {/* 5. SİPARİŞLER & DONDURMA */}
+          {/* 5. SİPARİŞLER & DONDURMA (ARAMA ÇUBUĞU + TARİH SIRALAMASI) */}
           {activeSection === 'orders' && (
-            <div className="bg-white rounded-2xl p-6 border border-slate-200 shadow-sm space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <h2 className="text-lg font-extrabold text-slate-900">
-                  Tüm Siparişler ve Teslimat Günü Dondurma ({orders.length})
-                </h2>
+            <div className="bg-white rounded-2xl p-6 border border-slate-200 shadow-sm space-y-5">
+              <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-slate-100 pb-4">
+                <div>
+                  <h2 className="text-lg font-extrabold text-slate-900">
+                    Tüm Siparişler ve Teslimat Günü Dondurma ({filteredAndSortedOrders.length}
+                    {orderSearch.trim() ? ` / ${orders.length}` : ''})
+                  </h2>
+                  <p className="text-xs text-slate-500">
+                    Müşteri adı, telefon, sipariş numarası, paket veya ilçe/mahalle ile anlık arama yapıp tarihe göre sıralayabilirsiniz.
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <div className="relative flex-1 sm:w-72">
+                    <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-2.5" />
+                    <input
+                      type="text"
+                      placeholder="Müşteri, telefon, DB- no veya paket ara..."
+                      value={orderSearch}
+                      onChange={(e) => setOrderSearch(e.target.value)}
+                      className="w-full border border-slate-300 rounded-xl pl-10 pr-8 py-2 text-xs focus:outline-none focus:border-emerald-600"
+                    />
+                    {orderSearch && (
+                      <button
+                        type="button"
+                        onClick={() => setOrderSearch('')}
+                        title="Aramayı Temizle"
+                        className="absolute right-2.5 top-2.5 text-slate-400 hover:text-slate-700 cursor-pointer"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
+
+                  <select
+                    value={orderSort}
+                    onChange={(e) => setOrderSort(e.target.value as any)}
+                    className="border border-slate-300 rounded-xl px-3 py-2 text-xs font-bold text-slate-700 bg-white focus:outline-none focus:border-emerald-600"
+                  >
+                    <option value="newest">Sırala: En Yeni Sipariş</option>
+                    <option value="oldest">Sırala: En Eski Sipariş</option>
+                    <option value="end_date_asc">Sırala: Bitiş Tarihi Yaklaşan</option>
+                    <option value="start_date_desc">Sırala: Başlangıç Tarihine Göre</option>
+                  </select>
+                </div>
               </div>
+
               <div className="space-y-3">
-                {orders.map((order) => {
+                {filteredAndSortedOrders.map((order) => {
                   const orderDeliveries = deliveries.filter((d) => d.order_id === order.id)
                   const isExpanded = expandedOrderId === order.id
                   const isPendingPayment = order.status === 'pending_payment'
@@ -1334,7 +1414,7 @@ export default function AdminDashboardPage() {
                             <strong>
                               {order.district_name} / {order.neighborhood_name}
                             </strong>{' '}
-                            • Bitiş:{' '}
+                            • Başlangıç: <strong>{formatDateTR(order.start_date)}</strong> • Bitiş:{' '}
                             <strong className="text-emerald-700">
                               {formatDateTR(order.estimated_end_date)}
                             </strong>
@@ -1465,11 +1545,17 @@ export default function AdminDashboardPage() {
                     </div>
                   )
                 })}
+
+                {filteredAndSortedOrders.length === 0 && (
+                  <div className="text-center py-10 text-xs text-slate-400 border border-dashed border-slate-200 rounded-2xl">
+                    Arama kriterine uygun sipariş bulunamadı.
+                  </div>
+                )}
               </div>
             </div>
           )}
 
-          {/* 6. MÜŞTERİLER (CRM - DETAY MODALLI) VE İLETİŞİM MESAJLARI */}
+          {/* 6. MÜŞTERİLER (CRM - DETAY MODALLI), İLETİŞİM MESAJLARI VE BÜLTEN ABONELERİ */}
           {activeSection === 'customers' && (
             <div className="space-y-6">
               <div className="bg-white rounded-2xl p-6 border border-slate-200 shadow-sm space-y-4">
@@ -1558,7 +1644,8 @@ export default function AdminDashboardPage() {
                   </div>
                 )}
               </div>
-              <NewsletterSubscribers/>
+
+              <NewsletterSubscribers />
             </div>
           )}
 
