@@ -1,158 +1,437 @@
 // src/app/kurye/page.tsx
 'use client'
 
-import { useEffect, useState } from 'react'
-import { format } from 'date-fns'
+import { useEffect, useMemo, useState } from 'react'
+import Link from 'next/link'
+import ExcelJS from 'exceljs'
+import { addDays, format, parseISO } from 'date-fns'
 import { createClient } from '@/lib/supabase/client'
-import { MapPin, Phone, MessageCircle, CheckCircle2, Truck } from 'lucide-react'
+import { getIstanbulNow } from '@/lib/calendar-engine'
+import {
+  Truck,
+  FileSpreadsheet,
+  Calendar,
+  Search,
+  RefreshCw,
+  ArrowLeft,
+  Clock,
+} from 'lucide-react'
 
-export default function CourierMobilePage() {
-  const [selectedDate, setSelectedDate] = useState<string>(
-    format(new Date(), 'yyyy-MM-dd')
-  )
+interface BlueCabRow {
+  id: string
+  sira: number
+  semt: string
+  saat: string
+  adSoyad: string
+  tel: string
+  adres: string
+  not: string
+  firma: string
+  isTempAddress: boolean
+  packageQuantity: number
+}
+
+function formatDateTR(dateStr: string): string {
+  try {
+    return format(parseISO(dateStr), 'dd.MM.yyyy')
+  } catch {
+    return dateStr
+  }
+}
+
+export default function KuryeBlueCabExportPage() {
+  const [selectedDate, setSelectedDate] = useState<string>('')
   const [deliveries, setDeliveries] = useState<any[]>([])
+  const [loading, setLoading] = useState<boolean>(true)
+  const [exporting, setExporting] = useState<boolean>(false)
+  const [search, setSearch] = useState<string>('')
 
-  const loadCourierDeliveries = async () => {
-    const supabase = createClient()
-    const { data } = await supabase
-      .from('order_deliveries')
-      .select('*, orders(*)')
-      .eq('delivery_date', selectedDate)
-      .neq('status', 'frozen')
-      .neq('status', 'holiday_shifted')
+  // İndirmeden önce satır bazlı anlık SAAT / NOT düzenlemeleri
+  const [overrides, setOverrides] = useState<Record<string, { saat?: string; not?: string }>>({})
 
-    setDeliveries(data || [])
+  useEffect(() => {
+    const todayStr = format(getIstanbulNow().istanbulDayStart, 'yyyy-MM-dd')
+    setSelectedDate(todayStr)
+  }, [])
+
+  const fetchDeliveries = async (dateStr: string) => {
+    if (!dateStr) return
+    setLoading(true)
+    try {
+      const supabase = createClient()
+      const { data, error } = await supabase
+        .from('order_deliveries')
+        .select('*, orders(*)')
+        .eq('delivery_date', dateStr)
+        .in('status', ['scheduled', 'preparing', 'delivered'])
+
+      if (!error) {
+        setDeliveries(data || [])
+        setOverrides({})
+      }
+    } finally {
+      setLoading(false)
+    }
   }
 
   useEffect(() => {
-    loadCourierDeliveries()
+    if (selectedDate) {
+      fetchDeliveries(selectedDate)
+    }
   }, [selectedDate])
 
-  const markDelivered = async (deliveryId: string) => {
-    await fetch('/api/admin', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        action: 'update_delivery_status',
-        payload: { deliveryId, status: 'delivered' },
-      }),
+  // Blue Cab şablonuna birebir uygun satır listesi
+  const rows: BlueCabRow[] = useMemo(() => {
+    const sorted = [...deliveries].sort((a, b) => {
+      const distA = String(a.orders?.district_name || '')
+      const distB = String(b.orders?.district_name || '')
+      if (distA !== distB) return distA.localeCompare(distB, 'tr')
+      return String(a.orders?.customer_name || '').localeCompare(
+        String(b.orders?.customer_name || ''),
+        'tr'
+      )
     })
-    loadCourierDeliveries()
+
+    return sorted.map((item, idx) => {
+      const order = item.orders || {}
+      const tempChanges = order.temp_address_changes || {}
+      const tempAddr =
+        typeof tempChanges === 'object' && tempChanges[selectedDate]
+          ? String(tempChanges[selectedDate]).trim()
+          : ''
+
+      const neigh = String(order.neighborhood_name || '').trim()
+      const baseAddr = String(order.full_address || '').trim()
+      const combinedAddr = tempAddr
+        ? tempAddr
+        : neigh && !baseAddr.toLocaleLowerCase('tr-TR').includes(neigh.toLocaleLowerCase('tr-TR'))
+        ? `${neigh} ${baseAddr}`.trim()
+        : baseAddr
+
+      const qty = Number(item.package_quantity || 1)
+      const noteParts: string[] = []
+      if (qty > 1) noteParts.push(`${qty} PAKET (C.TESİ ÇİFT)`)
+      if (order.courier_note && String(order.courier_note).trim()) {
+        noteParts.push(String(order.courier_note).trim())
+      }
+
+      const defaultNot = noteParts.join(' • ')
+      const ov = overrides[item.id] || {}
+
+      return {
+        id: item.id,
+        sira: idx + 1,
+        semt: String(order.district_name || '').trim().toLocaleUpperCase('tr-TR'),
+        saat: ov.saat !== undefined ? ov.saat : '',
+        adSoyad: String(order.customer_name || '').trim().toLocaleUpperCase('tr-TR'),
+        tel: String(order.customer_phone || '').trim(),
+        adres: combinedAddr,
+        not: ov.not !== undefined ? ov.not : defaultNot,
+        firma: 'DİETBOX',
+        isTempAddress: Boolean(tempAddr),
+        packageQuantity: qty,
+      }
+    })
+  }, [deliveries, selectedDate, overrides])
+
+  const filteredRows = useMemo(() => {
+    const q = search.trim().toLocaleLowerCase('tr-TR')
+    if (!q) return rows
+    return rows.filter(
+      (r) =>
+        r.semt.toLocaleLowerCase('tr-TR').includes(q) ||
+        r.adSoyad.toLocaleLowerCase('tr-TR').includes(q) ||
+        r.tel.toLocaleLowerCase('tr-TR').includes(q) ||
+        r.adres.toLocaleLowerCase('tr-TR').includes(q) ||
+        r.not.toLocaleLowerCase('tr-TR').includes(q)
+    )
+  }, [rows, search])
+
+  const totalPackages = useMemo(
+    () => rows.reduce((sum, r) => sum + r.packageQuantity, 0),
+    [rows]
+  )
+
+  const handleSetQuickDate = (offsetDays: number) => {
+    const base = getIstanbulNow().istanbulDayStart
+    setSelectedDate(format(addDays(base, offsetDays), 'yyyy-MM-dd'))
+  }
+
+  // Blue Cab'e doğrudan yüklenebilir birebir Excel (.xlsx) çıktısı
+  const handleDownloadBlueCabExcel = async () => {
+    if (rows.length === 0) return
+    setExporting(true)
+    try {
+      const wb = new ExcelJS.Workbook()
+      wb.creator = 'DietBox'
+      wb.created = new Date()
+
+      // Blue Cab şablonundaki birebir sekme adı ve sütun genişlikleri
+      const ws = wb.addWorksheet('Sayfa2', {
+        pageSetup: {
+          paperSize: 9,
+          orientation: 'landscape',
+          fitToPage: true,
+          fitToWidth: 1,
+          fitToHeight: 0,
+        },
+      })
+
+      ws.columns = [
+        { width: 6 },  // A: SIRA
+        { width: 16 }, // B: SEMT
+        { width: 14 }, // C: SAAT
+        { width: 30 }, // D: AD SOYAD
+        { width: 16 }, // E: TEL
+        { width: 88 }, // F: ADRES
+        { width: 28 }, // G: NOT
+        { width: 20 }, // H: FİRMA
+      ]
+
+      const thinBorder: Partial<ExcelJS.Borders> = {
+        top: { style: 'thin', color: { argb: 'FFCBD5E1' } },
+        bottom: { style: 'thin', color: { argb: 'FFCBD5E1' } },
+        left: { style: 'thin', color: { argb: 'FFCBD5E1' } },
+        right: { style: 'thin', color: { argb: 'FFCBD5E1' } },
+      }
+
+      // 1. Satır: Sarı Başlık Satırı (Blue Cab formatı)
+      const headers = ['SIRA', 'SEMT', 'SAAT', 'AD SOYAD', 'TEL', 'ADRES', 'NOT', 'FİRMA']
+      const headerRow = ws.getRow(1)
+      headerRow.height = 22
+      headers.forEach((h, i) => {
+        const cell = headerRow.getCell(i + 1)
+        cell.value = h
+        cell.font = { name: 'Calibri', bold: true, size: 11, color: { argb: 'FF000000' } }
+        cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFFFF00' } }
+        cell.alignment = {
+          horizontal: i === 0 || i === 2 || i === 4 || i === 7 ? 'center' : 'left',
+          vertical: 'middle',
+        }
+        cell.border = thinBorder
+      })
+
+      // Veri Satırları
+      rows.forEach((r, idx) => {
+        const row = ws.addRow([
+          idx + 1,
+          r.semt,
+          r.saat || '',
+          r.adSoyad,
+          r.tel,
+          r.adres,
+          r.not || '',
+          r.firma,
+        ])
+        row.height = 20
+
+        row.eachCell({ includeEmpty: true }, (cell, colNumber) => {
+          cell.font = { name: 'Calibri', size: 10, color: { argb: 'FF000000' } }
+          cell.alignment = {
+            horizontal: colNumber === 1 || colNumber === 3 || colNumber === 5 || colNumber === 8 ? 'center' : 'left',
+            vertical: 'middle',
+            wrapText: colNumber === 6 || colNumber === 7,
+          }
+          cell.border = thinBorder
+        })
+      })
+
+      const buffer = await wb.xlsx.writeBuffer()
+      const blob = new Blob([buffer], {
+        type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      })
+      const url = URL.createObjectURL(blob)
+      const link = document.createElement('a')
+      link.href = url
+      link.download = `İSTANBUL - ${formatDateTR(selectedDate)}.xlsx`
+      document.body.appendChild(link)
+      link.click()
+      document.body.removeChild(link)
+      URL.revokeObjectURL(url)
+    } finally {
+      setExporting(false)
+    }
   }
 
   return (
-    <main className="min-h-screen bg-slate-900 text-white p-4 max-w-lg mx-auto space-y-4">
-      <div className="flex items-center justify-between border-b border-slate-800 pb-3">
-        <div className="flex items-center gap-2">
-          <Truck className="w-6 h-6 text-emerald-400" />
-          <div>
-            <h1 className="font-extrabold text-base">DIETBOX KURYE SAHA EKRANI</h1>
-            <p className="text-[11px] text-slate-400">Günlük Teslimat & Rota Listesi</p>
+    <main className="min-h-screen bg-slate-100 text-slate-900 p-4 sm:p-8">
+      <div className="max-w-[1440px] mx-auto space-y-5">
+        {/* ÜST BAR */}
+        <div className="bg-[#0d1f18] text-white rounded-3xl p-5 sm:p-6 shadow-lg flex flex-wrap items-center justify-between gap-4">
+          <div className="flex items-center gap-3.5">
+            <div className="w-12 h-12 rounded-2xl bg-emerald-500/20 border border-emerald-400/30 flex items-center justify-center text-[#eab130] shrink-0">
+              <Truck className="w-6 h-6" />
+            </div>
+            <div>
+              <span className="text-[10px] font-extrabold uppercase tracking-[0.2em] text-emerald-300 block">
+                DIETBOX • BLUE CAB KURYE AKTARIM LİSTESİ
+              </span>
+              <h1 className="text-lg sm:text-xl font-black">
+                Kurye Dağıtım Excel Hazırlama Ekranı
+              </h1>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2.5">
+            <Link
+              href="/admin"
+              className="bg-white/10 hover:bg-white/20 text-white text-xs font-bold px-3.5 py-2.5 rounded-xl inline-flex items-center gap-1.5 transition"
+            >
+              <ArrowLeft className="w-4 h-4" />
+              Admin Panele Dön
+            </Link>
+            <button
+              type="button"
+              onClick={handleDownloadBlueCabExcel}
+              disabled={exporting || rows.length === 0}
+              className="bg-[#eab130] hover:bg-[#d49b1a] disabled:opacity-50 text-slate-950 text-xs sm:text-sm font-black px-5 py-2.5 rounded-xl inline-flex items-center gap-2 shadow-md cursor-pointer transition"
+            >
+              <FileSpreadsheet className="w-4 h-4" />
+              {exporting
+                ? 'Excel Hazırlanıyor...'
+                : `Kurye Listesini İndir (İSTANBUL - ${formatDateTR(selectedDate)}.xlsx)`}
+            </button>
           </div>
         </div>
-        <input
-          type="date"
-          value={selectedDate}
-          onChange={(e) => setSelectedDate(e.target.value)}
-          className="bg-slate-800 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-white"
-        />
+
+        {/* TARİH SEÇİMİ & ÖZET KARTLARI */}
+        <div className="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm flex flex-wrap items-center justify-between gap-4">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <div className="flex items-center gap-2 bg-slate-50 border border-slate-300 rounded-xl px-3 py-2">
+              <Calendar className="w-4 h-4 text-emerald-600" />
+              <input
+                type="date"
+                value={selectedDate}
+                onChange={(e) => setSelectedDate(e.target.value)}
+                className="bg-transparent text-sm font-extrabold text-slate-900 focus:outline-none"
+              />
+            </div>
+
+            <button
+              type="button"
+              onClick={() => handleSetQuickDate(0)}
+              className="bg-slate-100 hover:bg-emerald-100 text-slate-800 text-xs font-bold px-3 py-2.5 rounded-xl cursor-pointer transition"
+            >
+              Bugün
+            </button>
+            <button
+              type="button"
+              onClick={() => handleSetQuickDate(1)}
+              className="bg-slate-100 hover:bg-emerald-100 text-slate-800 text-xs font-bold px-3 py-2.5 rounded-xl cursor-pointer transition"
+            >
+              Yarın
+            </button>
+            <button
+              type="button"
+              onClick={() => fetchDeliveries(selectedDate)}
+              title="Listeyi Yenile"
+              className="bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold px-3 py-2.5 rounded-xl inline-flex items-center gap-1.5 cursor-pointer transition"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+              Yenile
+            </button>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-3">
+            <div className="bg-emerald-50 border border-emerald-200 px-3.5 py-2 rounded-xl text-xs font-bold text-emerald-900">
+              {rows.length} Adres • {totalPackages} Paket (DİETBOX)
+            </div>
+
+            <div className="relative w-full sm:w-64">
+              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
+              <input
+                type="text"
+                placeholder="Semt, isim, tel, adres ara..."
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                className="w-full border border-slate-300 rounded-xl pl-9 pr-3 py-2 text-xs focus:outline-none focus:border-emerald-600"
+              />
+            </div>
+          </div>
+        </div>
+
+        {/* BLUE CAB FORMATINDA ÖNİZLEME TABLOSU */}
+        <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-x-auto">
+          {loading ? (
+            <div className="p-12 text-center text-sm text-slate-500 font-semibold">
+              {formatDateTR(selectedDate)} sevkiyat listesi yükleniyor...
+            </div>
+          ) : filteredRows.length === 0 ? (
+            <div className="p-12 text-center text-sm text-slate-500">
+              <strong>{formatDateTR(selectedDate)}</strong> tarihinde kuryeye aktarılacak aktif DİETBOX teslimatı bulunmuyor.
+            </div>
+          ) : (
+            <table className="w-full text-left border-collapse text-xs">
+              <thead>
+                <tr className="bg-yellow-300 text-slate-950 font-black border-b border-slate-300">
+                  <th className="p-2.5 w-12 text-center">SIRA</th>
+                  <th className="p-2.5 w-32">SEMT</th>
+                  <th className="p-2.5 w-32">SAAT</th>
+                  <th className="p-2.5 w-48">AD SOYAD</th>
+                  <th className="p-2.5 w-32">TEL</th>
+                  <th className="p-2.5 min-w-[320px]">ADRES</th>
+                  <th className="p-2.5 w-56">NOT</th>
+                  <th className="p-2.5 w-24 text-center">FİRMA</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-200">
+                {filteredRows.map((row) => (
+                  <tr key={row.id} className="hover:bg-slate-50">
+                    <td className="p-2.5 text-center font-bold text-slate-500">{row.sira}</td>
+                    <td className="p-2.5 font-extrabold text-slate-900">{row.semt}</td>
+                    <td className="p-2">
+                      <div className="relative flex items-center">
+                        <Clock className="w-3 h-3 text-slate-400 absolute left-2 pointer-events-none" />
+                        <input
+                          type="text"
+                          placeholder="Opsiyonel"
+                          value={row.saat}
+                          onChange={(e) =>
+                            setOverrides((prev) => ({
+                              ...prev,
+                              [row.id]: { ...prev[row.id], saat: e.target.value },
+                            }))
+                          }
+                          className="w-full border border-slate-200 focus:border-emerald-500 rounded-lg pl-6 pr-2 py-1 text-[11px] font-semibold bg-slate-50/50 focus:bg-white focus:outline-none"
+                        />
+                      </div>
+                    </td>
+                    <td className="p-2.5 font-bold text-slate-900">{row.adSoyad}</td>
+                    <td className="p-2.5 font-mono text-[11px] whitespace-nowrap">{row.tel}</td>
+                    <td className="p-2.5 text-slate-700">
+                      {row.isTempAddress && (
+                        <span className="inline-block mr-1.5 bg-indigo-100 text-indigo-800 text-[10px] font-extrabold px-1.5 py-0.5 rounded">
+                          1 Günlük Adres
+                        </span>
+                      )}
+                      {row.adres}
+                    </td>
+                    <td className="p-2">
+                      <input
+                        type="text"
+                        placeholder="Kurye notu..."
+                        value={row.not}
+                        onChange={(e) =>
+                          setOverrides((prev) => ({
+                            ...prev,
+                            [row.id]: { ...prev[row.id], not: e.target.value },
+                          }))
+                        }
+                        className="w-full border border-slate-200 focus:border-emerald-500 rounded-lg px-2 py-1 text-[11px] font-semibold text-red-700 bg-slate-50/50 focus:bg-white focus:outline-none"
+                      />
+                    </td>
+                    <td className="p-2.5 text-center">
+                      <span className="bg-emerald-100 text-emerald-900 font-black text-[10px] px-2 py-1 rounded">
+                        {row.firma}
+                      </span>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </div>
       </div>
-
-      {deliveries.length === 0 ? (
-        <div className="bg-slate-800/60 rounded-2xl p-8 text-center text-sm text-slate-400">
-          Seçili tarihte ({selectedDate}) dağıtılacak paket bulunmuyor.
-        </div>
-      ) : (
-        <div className="space-y-3">
-          {deliveries.map((item, idx) => {
-            const o = item.orders
-            const fullMapQuery = encodeURIComponent(
-              `${o?.full_address || ''} ${o?.neighborhood_name || ''} ${o?.district_name || ''} İstanbul`
-            )
-            const cleanPhone = o?.customer_phone?.replace(/\D/g, '').replace(/^0/, '') || ''
-
-            return (
-              <div
-                key={item.id}
-                className={`p-4 rounded-2xl border space-y-3 ${
-                  item.status === 'delivered'
-                    ? 'bg-emerald-950/40 border-emerald-700/50 opacity-75'
-                    : 'bg-slate-800 border-slate-700'
-                }`}
-              >
-                <div className="flex items-start justify-between">
-                  <div>
-                    <span className="text-[11px] font-bold text-emerald-400 uppercase">
-                      #{idx + 1} • {o?.district_name} / {o?.neighborhood_name}
-                    </span>
-                    <h2 className="font-bold text-base">{o?.customer_name}</h2>
-                    <p className="text-xs text-slate-300">{o?.package_title}</p>
-                  </div>
-
-                  {item.package_quantity > 1 ? (
-                    <span className="bg-amber-500 text-slate-950 text-xs font-extrabold px-2.5 py-1 rounded-lg">
-                      {item.package_quantity} PAKET!
-                    </span>
-                  ) : (
-                    <span className="bg-slate-700 text-slate-200 text-xs font-bold px-2.5 py-1 rounded-lg">
-                      1 Paket
-                    </span>
-                  )}
-                </div>
-
-                <p className="text-xs text-slate-300 bg-slate-900/60 p-2.5 rounded-xl">
-                  {o?.full_address}
-                </p>
-
-                {o?.order_note && (
-                  <p className="text-xs text-amber-300 font-medium">
-                    Not: {o.order_note}
-                  </p>
-                )}
-
-                <div className="grid grid-cols-3 gap-2 pt-1">
-                  <a
-                    href={`https://www.google.com/maps/search/?api=1&query=${fullMapQuery}`}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold py-2.5 rounded-xl flex items-center justify-center gap-1"
-                  >
-                    <MapPin className="w-3.5 h-3.5" />
-                    Harita
-                  </a>
-
-                  <a
-                    href={`https://wa.me/90${cleanPhone}?text=${encodeURIComponent(
-                      `Merhaba ${o?.customer_name}, DietBox günlük taze yemek paketiniz kapınıza teslim edilmiştir. Afiyet olsun!`
-                    )}`}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold py-2.5 rounded-xl flex items-center justify-center gap-1"
-                  >
-                    <MessageCircle className="w-3.5 h-3.5" />
-                    WhatsApp
-                  </a>
-
-                  {item.status === 'delivered' ? (
-                    <div className="bg-emerald-800/50 text-emerald-300 text-xs font-bold py-2.5 rounded-xl flex items-center justify-center gap-1">
-                      <CheckCircle2 className="w-3.5 h-3.5" />
-                      Teslim Edildi
-                    </div>
-                  ) : (
-                    <button
-                      onClick={() => markDelivered(item.id)}
-                      className="bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-extrabold py-2.5 rounded-xl flex items-center justify-center gap-1 cursor-pointer"
-                    >
-                      <CheckCircle2 className="w-3.5 h-3.5" />
-                      Teslim Et
-                    </button>
-                  )}
-                </div>
-              </div>
-            )
-          })}
-        </div>
-      )}
     </main>
   )
 }
