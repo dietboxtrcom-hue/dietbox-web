@@ -5,6 +5,16 @@ import { generateDeliverySchedule } from '@/lib/calendar-engine'
 import { sendOrderEmails } from '@/lib/mailer'
 import { DeliveryScheduleType } from '@/types/database'
 
+function isJuiceOrderTitle(title: string): boolean {
+  const lower = String(title || '').toLocaleLowerCase('tr-TR')
+  return (
+    (lower.includes('juice') ||
+      lower.includes('sıvı detoks') ||
+      lower.includes('sivi detoks')) &&
+    !lower.includes('21')
+  )
+}
+
 async function generateSequentialOrderNumber(supabase: ReturnType<typeof createAdminClient>) {
   let prefix = 'DB-'
   try {
@@ -60,7 +70,17 @@ export async function POST(request: Request) {
       orderNote,
       invoiceType,
       invoiceDetails,
+      quantity = 1,
     } = body
+
+    // Juice paketlerinde maksimum 3 gün ve her gün 1 paket olacak şekilde zorunlu kural
+    const isJuice = isJuiceOrderTitle(packageTitle)
+    const rawDays = Math.max(1, Number(durationDays) || 1)
+    const rawQty = Math.max(1, Number(quantity) || 1)
+    const effectiveDurationDays = isJuice
+      ? Math.min(3, rawDays === 1 && rawQty > 1 ? rawQty : rawDays)
+      : rawDays
+    const dailyQtyMultiplier = isJuice ? 1 : rawQty
 
     // 1. Resmi tatil günlerini çek ki teslimat takviminde müşterinin hakkı yanmasın, ileri ötelensin
     const { data: blocks } = await supabase
@@ -73,7 +93,7 @@ export async function POST(request: Request) {
     // 2. Teslimat günlerini ve kesin bitiş tarihini hesapla
     const schedule = generateDeliverySchedule(
       startDate,
-      Number(durationDays),
+      effectiveDurationDays,
       deliveryScheduleType as DeliveryScheduleType,
       holidayDates
     )
@@ -97,7 +117,7 @@ export async function POST(request: Request) {
         full_address: fullAddress,
         package_id: packageId || null,
         package_title: packageTitle,
-        duration_days: Number(durationDays),
+        duration_days: effectiveDurationDays,
         delivery_schedule_type: deliveryScheduleType,
         start_date: startDate,
         estimated_end_date: schedule.estimatedEndDate,
@@ -128,7 +148,7 @@ export async function POST(request: Request) {
     const deliveryRows = schedule.deliveries.map((d) => ({
       order_id: createdOrder.id,
       delivery_date: d.delivery_date,
-      package_quantity: d.package_quantity,
+      package_quantity: d.package_quantity * dailyQtyMultiplier,
       status: isEft ? 'pending_payment' : 'scheduled',
     }))
 
@@ -147,7 +167,7 @@ export async function POST(request: Request) {
       customerEmail: customerEmail || null,
       customerPhone,
       packageTitle,
-      durationDays: Number(durationDays),
+      durationDays: effectiveDurationDays,
       startDate,
       estimatedEndDate: schedule.estimatedEndDate,
       districtName,

@@ -80,6 +80,16 @@ export default function PackageConfigurator({
     slugLower.includes('detoks') ||
     slugLower.includes('detox')
 
+  // Juice / Sıvı Detoks paketleri (en fazla 3 gün, günde 1 paket)
+  const isJuicePackage =
+    (titleLower.includes('juice') ||
+      titleLower.includes('sıvı detoks') ||
+      titleLower.includes('sivi detoks') ||
+      slugLower.includes('juice') ||
+      slugLower.includes('sivi-detoks')) &&
+    !titleLower.includes('21') &&
+    !slugLower.includes('21')
+
   const isOffice =
     titleLower.includes('ofis') ||
     titleLower.includes('office') ||
@@ -125,7 +135,7 @@ export default function PackageConfigurator({
   const [removedSnackOption, setRemovedSnackOption] = useState<'none' | 'no_1_snack' | 'no_2_snacks'>('none')
   const [officeVariantKey, setOfficeVariantKey] = useState<string>('single_main')
 
-  // Paketin kendi özel periyotlarını (custom_duration_prices) baz al; Ofis paketlerinde günleri tekilleştir
+  // Paketin kendi özel periyotlarını baz al; Juice paketlerinde max 3 gün (1/2/3 Günlük)
   const effectiveTiers = useMemo(() => {
     const customTiers = (pkg as any).custom_duration_prices
     let list: {
@@ -157,6 +167,26 @@ export default function PackageConfigurator({
       }))
     }
 
+    if (isJuicePackage) {
+      const under3 = list.filter((t) => t.days >= 1 && t.days <= 3).sort((a, b) => a.days - b.days)
+      const baseDaily =
+        under3.length > 0 && under3[0].total_price
+          ? Math.round(under3[0].total_price / Math.max(1, under3[0].days))
+          : Number(pkg.daily_base_price || 0)
+
+      // Admin sadece 1 günlük veya hiç <=3 gün tanımlamadıysa otomatik 1, 2, 3 Günlük oluştur
+      if (under3.length <= 1) {
+        return [1, 2, 3].map((d, idx) => ({
+          id: idx + 1,
+          days: d,
+          label: `${d} Günlük ; ${baseDaily} ₺ / Günlük`,
+          total_price: baseDaily * d,
+          discount_percentage: 0,
+        }))
+      }
+      return under3
+    }
+
     if (isOffice) {
       const byDays = new Map<number, (typeof list)[number]>()
       list.forEach((tier) => {
@@ -175,21 +205,21 @@ export default function PackageConfigurator({
     }
 
     return list
-  }, [pkg, durations, isOffice])
+  }, [pkg, durations, isOffice, isJuicePackage])
 
   const [selectedTierIdx, setSelectedTierIdx] = useState<number>(0)
 
   useEffect(() => {
-    if (effectiveTiers.length === 1) {
+    if (effectiveTiers.length === 1 || isJuicePackage) {
       setSelectedTierIdx(0)
       return
     }
     const idx14 = effectiveTiers.findIndex((t) => t.days === 14)
     setSelectedTierIdx(idx14 >= 0 ? idx14 : 0)
-  }, [effectiveTiers])
+  }, [effectiveTiers, isJuicePackage])
 
   const currentTier = effectiveTiers[selectedTierIdx] || effectiveTiers[0]
-  const selectedDays = currentTier?.days || 14
+  const selectedDays = currentTier?.days || (isJuicePackage ? 1 : 14)
 
   // Kalori seçimi
   const [selectedCalorieOption, setSelectedCalorieOption] = useState<string>('Diyetisyen Belirlesin')
@@ -313,6 +343,8 @@ export default function PackageConfigurator({
   // Ek Ürün Adet State'i ({ [addonId]: adet })
   const [addonQuantities, setAddonQuantities] = useState<Record<string, number>>({})
   const [quantity, setQuantity] = useState<number>(1)
+
+  const effectiveQuantity = isJuicePackage ? 1 : quantity
 
   const updateAddonQty = (id: string, delta: number) => {
     setAddonQuantities((prev) => {
@@ -503,7 +535,7 @@ export default function PackageConfigurator({
       district: currentDistrict,
       neighborhood: currentNeighborhood,
       selectedAddons: expandedSelectedAddons,
-      quantity,
+      quantity: effectiveQuantity,
     })
   }, [
     pkg.daily_base_price,
@@ -513,7 +545,7 @@ export default function PackageConfigurator({
     currentDistrict,
     currentNeighborhood,
     expandedSelectedAddons,
-    quantity,
+    effectiveQuantity,
   ])
 
   const pushCurrentSelectionToCart = (): boolean => {
@@ -542,7 +574,7 @@ export default function PackageConfigurator({
       neighborhoodName: currentNeighborhood.name,
       addonIds: expandedAddonIds,
       customizations: allLabels,
-      quantity,
+      quantity: effectiveQuantity,
       priceBreakdown,
       prefillHeight: searchParams.get('height') || '',
       prefillWeight: searchParams.get('weight') || '',
@@ -765,7 +797,8 @@ export default function PackageConfigurator({
         {/* Paket Sayısı / Varyasyon Seçimi */}
         <div className="pt-2">
           <label className="block text-xs font-semibold text-amber-500 mb-1.5">
-            Paket Sayısı <span className="text-red-500">*</span>
+            {isJuicePackage ? 'Gün Seçimi (En Fazla 3 Gün)' : 'Paket Sayısı'}{' '}
+            <span className="text-red-500">*</span>
           </label>
           <div className="flex flex-wrap items-center gap-4">
             <select
@@ -803,9 +836,15 @@ export default function PackageConfigurator({
               {formatTRY(priceBreakdown.packageSubtotal)}
             </span>
           </div>
+
+          {isJuicePackage && (
+            <p className="text-[11px] text-emerald-700 font-semibold mt-1.5">
+              Juice paketleri her gün 1 paket teslim edilecek şekilde en fazla 3 gün olarak sipariş edilebilir.
+            </p>
+          )}
         </div>
 
-        {/* OFİS PAKETİ 5 ÖĞÜN SEÇENEĞİ (TÜM OFİS PAKETLERİNDE + FARK ROZETİ) */}
+        {/* OFİS PAKETİ 5 ÖĞÜN SEÇENEĞİ */}
         {isOffice && (
           <div className="pt-3 border-t border-slate-100 space-y-2">
             <div className="flex items-center justify-between gap-2">
@@ -893,7 +932,6 @@ export default function PackageConfigurator({
                   Öğün Çıkartma (Günlük İndirim)
                 </span>
 
-                {/* Ana Öğün Çıkartma (Aralıklı Oruç paketlerinde gizli) */}
                 {!isIntermittentFasting && (
                   <div className="grid grid-cols-3 gap-2">
                     {[
@@ -923,7 +961,6 @@ export default function PackageConfigurator({
                   </div>
                 )}
 
-                {/* Ara Öğün Çıkartma (Aralıklı Oruçta sadece 1 Ara Öğünsüz) */}
                 <div
                   className={`grid gap-2 ${
                     isIntermittentFasting ? 'grid-cols-2' : 'grid-cols-3'
@@ -977,7 +1014,7 @@ export default function PackageConfigurator({
           </div>
         )}
 
-        {/* 3. EK ÜRÜNLER (BAŞLANGIÇTA KAPALI AÇILIR-KAPANIR + ADET SEÇİCİ) */}
+        {/* 3. EK ÜRÜNLER */}
         {addons.length > 0 && (
           <div className="pt-4 border-t border-slate-100">
             <div className="rounded-xl border border-emerald-200 overflow-hidden bg-emerald-50/30">
@@ -1039,7 +1076,6 @@ export default function PackageConfigurator({
                           </div>
                         </div>
 
-                        {/* FİYATIN HEMEN YANINDA - / + ADET BUTONU */}
                         <div className="flex items-center gap-3 shrink-0 ml-auto">
                           <div className="flex items-center border border-slate-300 bg-white rounded-lg overflow-hidden">
                             <button
@@ -1101,25 +1137,27 @@ export default function PackageConfigurator({
           </div>
         </div>
 
-        {/* 5. ADET VE SEPETE EKLE / HEMEN AL */}
+        {/* 5. ADET (JUICE'DA SABİT 1) VE SEPETE EKLE / HEMEN AL */}
         <div className="pt-3 flex flex-wrap items-center gap-3">
-          <div className="flex items-center border border-slate-300 rounded-lg overflow-hidden">
-            <button
-              type="button"
-              onClick={() => setQuantity(Math.max(1, quantity - 1))}
-              className="px-3.5 py-2.5 text-slate-700 hover:bg-slate-100 font-bold cursor-pointer"
-            >
-              -
-            </button>
-            <span className="px-4 py-2.5 text-sm font-bold text-slate-900">{quantity}</span>
-            <button
-              type="button"
-              onClick={() => setQuantity(quantity + 1)}
-              className="px-3.5 py-2.5 text-slate-700 hover:bg-slate-100 font-bold cursor-pointer"
-            >
-              +
-            </button>
-          </div>
+          {!isJuicePackage && (
+            <div className="flex items-center border border-slate-300 rounded-lg overflow-hidden">
+              <button
+                type="button"
+                onClick={() => setQuantity(Math.max(1, quantity - 1))}
+                className="px-3.5 py-2.5 text-slate-700 hover:bg-slate-100 font-bold cursor-pointer"
+              >
+                -
+              </button>
+              <span className="px-4 py-2.5 text-sm font-bold text-slate-900">{quantity}</span>
+              <button
+                type="button"
+                onClick={() => setQuantity(quantity + 1)}
+                className="px-3.5 py-2.5 text-slate-700 hover:bg-slate-100 font-bold cursor-pointer"
+              >
+                +
+              </button>
+            </div>
+          )}
 
           <button
             type="button"
