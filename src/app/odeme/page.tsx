@@ -3,7 +3,7 @@
 
 import { useEffect, useState, useMemo } from 'react'
 import Link from 'next/link'
-import { addDays, format, isSunday, parseISO, subDays } from 'date-fns'
+import { addDays, format, isSaturday, isSunday, parseISO, subDays } from 'date-fns'
 import { tr } from 'date-fns/locale'
 import { createClient } from '@/lib/supabase/client'
 import { formatTRY } from '@/lib/pricing-engine'
@@ -40,6 +40,35 @@ import {
   X,
 } from 'lucide-react'
 import PineappleIcon from '@/components/PineappleIcon'
+
+function getPlanAwareEarliestDate(
+  minPrepDays: number,
+  blockedDates: string[],
+  scheduleType: DeliveryScheduleType,
+  now: Date
+): Date {
+  let d = getEarliestStartDate(minPrepDays, blockedDates, now)
+  const allowSundayStart = scheduleType === 'every_day_sat_double'
+  const allowSaturdayStart = scheduleType !== 'weekdays_only'
+
+  for (let i = 0; i < 30; i++) {
+    const dateStr = format(d, 'yyyy-MM-dd')
+    const sun = isSunday(d)
+    const sat = isSaturday(d)
+    const prevSatBlocked = sun && blockedDates.includes(format(subDays(d, 1), 'yyyy-MM-dd'))
+
+    const isBlocked =
+      blockedDates.includes(dateStr) ||
+      prevSatBlocked ||
+      (sun && !allowSundayStart) ||
+      (sat && !allowSaturdayStart)
+
+    if (!isBlocked) return d
+    d = addDays(d, 1)
+  }
+
+  return d
+}
 
 export default function CheckoutPage() {
   const [cartItems, setCartItems] = useState<CartItem[]>([])
@@ -151,7 +180,12 @@ export default function CheckoutPage() {
       const prep = rules?.value?.min_prep_days ?? 2
       setMinPrepDays(prep)
 
-      const earliest = getEarliestStartDate(prep, blockedList, new Date())
+      const earliest = getPlanAwareEarliestDate(
+        prep,
+        blockedList,
+        'every_day_sat_double',
+        new Date()
+      )
       setStartDate(format(earliest, 'yyyy-MM-dd'))
 
       if (userRes?.user) {
@@ -228,11 +262,22 @@ export default function CheckoutPage() {
 
   const hourBucket = format(nowTick, 'yyyy-MM-dd-HH')
   const allowSundayStart = scheduleType === 'every_day_sat_double'
+  const allowSaturdayStart = scheduleType !== 'weekdays_only'
+
+  const effectiveEarliestDate = useMemo(
+    () => getPlanAwareEarliestDate(minPrepDays, blockedDates, scheduleType, nowTick),
+    [minPrepDays, blockedDates, scheduleType, hourBucket]
+  )
+
+  const effectiveEarliestLabel = useMemo(
+    () => format(effectiveEarliestDate, 'd MMMM EEEE', { locale: tr }),
+    [effectiveEarliestDate]
+  )
 
   const calendarDays = useMemo(() => {
     const now = new Date()
     const { istanbulDayStart } = getIstanbulNow(now)
-    const earliest = getEarliestStartDate(minPrepDays, blockedDates, now)
+    const earliest = getPlanAwareEarliestDate(minPrepDays, blockedDates, scheduleType, now)
     const days = []
 
     for (let i = 0; i < 18; i++) {
@@ -240,14 +285,17 @@ export default function CheckoutPage() {
       const dateStr = format(d, 'yyyy-MM-dd')
       const isPrepLocked = d < earliest
       const isSun = isSunday(d)
+      const isSat = isSaturday(d)
       const prevSatStr = format(subDays(d, 1), 'yyyy-MM-dd')
       const isPrevSatBlocked = isSun && blockedDates.includes(prevSatStr)
       const isHoliday = blockedDates.includes(dateStr) || isPrevSatBlocked
       const isSundayBlocked = isSun && !allowSundayStart
-      const disabled = isPrepLocked || isSundayBlocked || isHoliday
+      const isSaturdayBlocked = isSat && !allowSaturdayStart
+      const disabled = isPrepLocked || isSundayBlocked || isSaturdayBlocked || isHoliday
 
       let reason = ''
       if (isPrepLocked) reason = 'Hazırlık Süresi (Kapalı)'
+      else if (isSaturdayBlocked) reason = 'Sadece Hafta İçi planında Cumartesi kapalıdır'
       else if (isSundayBlocked) reason = 'Bu planda Pazar başlangıç kapalıdır'
       else if (isHoliday) reason = 'Özel Gün / Kota Dolu'
       else if (isSun) reason = 'Pazar Başlangıç (Teslimat Cumartesi Sabahı Yapılır)'
@@ -264,22 +312,31 @@ export default function CheckoutPage() {
       })
     }
     return days
-  }, [minPrepDays, blockedDates, hourBucket, allowSundayStart])
+  }, [minPrepDays, blockedDates, hourBucket, scheduleType, allowSundayStart, allowSaturdayStart])
 
+  // Plan değiştiğinde (örn. Sadece Hafta İçi seçildiğinde) geçersiz kalan başlangıç tarihini otomatik ilk açık güne kaydır
   useEffect(() => {
     if (!startDate) return
-    const latestEarliest = format(
-      getEarliestStartDate(minPrepDays, blockedDates, new Date()),
-      'yyyy-MM-dd'
-    )
-    if (startDate < latestEarliest) {
-      setStartDate(latestEarliest)
-      return
+    const latestEarliestStr = format(effectiveEarliestDate, 'yyyy-MM-dd')
+    const currentObj = parseISO(startDate)
+
+    const isInvalidForPlan =
+      startDate < latestEarliestStr ||
+      (!allowSundayStart && isSunday(currentObj)) ||
+      (!allowSaturdayStart && isSaturday(currentObj)) ||
+      blockedDates.includes(startDate)
+
+    if (isInvalidForPlan) {
+      setStartDate(latestEarliestStr)
     }
-    if (!allowSundayStart && isSunday(parseISO(startDate))) {
-      setStartDate(format(addDays(parseISO(startDate), 1), 'yyyy-MM-dd'))
-    }
-  }, [hourBucket, minPrepDays, blockedDates, startDate, allowSundayStart])
+  }, [
+    hourBucket,
+    effectiveEarliestDate,
+    blockedDates,
+    startDate,
+    allowSundayStart,
+    allowSaturdayStart,
+  ])
 
   const isSundaySelected = useMemo(() => {
     if (!startDate) return false
@@ -306,13 +363,18 @@ export default function CheckoutPage() {
     if (cartItems.length === 0 || !startDate) return
 
     const latestEarliest = format(
-      getEarliestStartDate(minPrepDays, blockedDates, new Date()),
+      getPlanAwareEarliestDate(minPrepDays, blockedDates, scheduleType, new Date()),
       'yyyy-MM-dd'
     )
-    if (startDate < latestEarliest) {
+    const parsedStart = parseISO(startDate)
+    if (
+      startDate < latestEarliest ||
+      (!allowSaturdayStart && isSaturday(parsedStart)) ||
+      (!allowSundayStart && isSunday(parsedStart))
+    ) {
       setStartDate(latestEarliest)
       alert(
-        `Saat 12:00 kesim saati geçtiği için ilk teslimat tarihiniz otomatik olarak ${latestEarliest} olarak güncellendi. Lütfen kontrol edip tekrar onaylayın.`
+        `Seçilen teslimat planı ve saat kuralına göre ilk teslimat tarihiniz otomatik olarak ${latestEarliest} olarak güncellendi. Lütfen kontrol edip tekrar onaylayın.`
       )
       return
     }
@@ -377,7 +439,6 @@ export default function CheckoutPage() {
         totalDeliveryDays: number
       }[] = []
 
-      // Sepetteki her paket için sipariş & sevkiyat takvimi oluştur
       for (const item of cartItems) {
         const res = await fetch('/api/orders', {
           method: 'POST',
@@ -395,6 +456,7 @@ export default function CheckoutPage() {
             packageId: item.packageId,
             packageTitle: item.packageTitle,
             durationDays: item.durationDays,
+            quantity: item.quantity,
             deliveryScheduleType: scheduleType,
             startDate,
             packageSubtotal: item.priceBreakdown.packageSubtotal,
@@ -764,26 +826,26 @@ export default function CheckoutPage() {
                       {countdown.isBeforeCutoff ? (
                         <>
                           <p className="font-extrabold text-sm">
-                            {countdown.isTomorrow
+                            {countdown.isTomorrow && allowSaturdayStart
                               ? 'Yarın Sabah Kapınızda!'
-                              : `En Erken Başlangıç: ${countdown.earliestDateLabel}`}
+                              : `En Erken Başlangıç: ${effectiveEarliestLabel}`}
                           </p>
                           <p className="text-white/80 leading-relaxed">
-                            Saat 12:00&apos;ye kadar siparişinizi tamamlarsanız ilk teslimatınız{' '}
-                            <strong className="text-[#eab130]">{countdown.earliestDateLabel}</strong>{' '}
-                            sabahı başlar. 12:00 sonrası siparişlerde ilk teslimat{' '}
-                            <strong>{countdown.nextDayLabel}</strong> gününe kayar.
+                            Saat 12:00&apos;ye kadar siparişinizi tamamlarsanız seçtiğiniz plana göre
+                            ilk teslimatınız{' '}
+                            <strong className="text-[#eab130]">{effectiveEarliestLabel}</strong>{' '}
+                            sabahı başlar.
                           </p>
                         </>
                       ) : (
                         <>
                           <p className="font-extrabold text-sm">
-                            İlk Açık Teslimat: {countdown.earliestDateLabel}
+                            İlk Açık Teslimat: {effectiveEarliestLabel}
                           </p>
                           <p className="text-amber-900/80 leading-relaxed">
                             {countdown.isSundayToday
                               ? 'Pazar günleri mutfağımız kapalıdır. Bugün verilen siparişlerin sevkiyatı Salı sabahı başlar.'
-                              : `Bugün saat 12:00 kesim saati geçtiği için mutfak planlaması tamamlandı. Şu an vereceğiniz siparişler en erken ${countdown.earliestDateLabel} sabahı kapınızda!`}
+                              : `Bugün saat 12:00 kesim saati geçtiği için mutfak planlaması tamamlandı. Seçtiğiniz teslimat planına göre siparişiniz en erken ${effectiveEarliestLabel} sabahı başlar.`}
                           </p>
                         </>
                       )}
@@ -865,14 +927,7 @@ export default function CheckoutPage() {
                 </select>
               </div>
 
-              {deliveryPreviews.length > 0 && (
-                <div className="space-y-2">
-                  {deliveryPreviews.map((pv) => (
-                    <div
-                      key={pv.cartItemId}
-                      className="bg-emerald-50/80 border border-emerald-200 rounded-xl p-3.5 flex flex-wrap items-center justify-between gap-3 text-xs text-emerald-950"
-                    >
-                      {/* TESLİMAT SAATLERİ BİLGİLENDİRME NOTU */}
+              {/* TESLİMAT SAATLERİ BİLGİLENDİRME NOTU */}
               <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 flex items-start gap-3 text-xs text-slate-700 leading-relaxed">
                 <Truck className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
                 <div className="space-y-1">
@@ -898,12 +953,21 @@ export default function CheckoutPage() {
                   </p>
                 </div>
               </div>
+
+              {deliveryPreviews.length > 0 && (
+                <div className="space-y-2">
+                  {deliveryPreviews.map((pv) => (
+                    <div
+                      key={pv.cartItemId}
+                      className="bg-emerald-50/80 border border-emerald-200 rounded-xl p-3.5 flex flex-wrap items-center justify-between gap-3 text-xs text-emerald-950"
+                    >
                       <div className="flex items-center gap-2">
                         <PineappleIcon className="w-4 h-4 shrink-0" />
                         <span>
-                          <strong>{pv.durationDays} Günlük</strong> paket ({pv.packageTitle.split('(')[0].trim()}){' '}
-                          <strong>{startDate}</strong> tarihinde başlayıp{' '}
-                          <strong>{pv.schedule.estimatedEndDate}</strong> tarihinde tamamlanacaktır.
+                          <strong>{pv.durationDays} Günlük</strong> paket (
+                          {pv.packageTitle.split('(')[0].trim()}) <strong>{startDate}</strong>{' '}
+                          tarihinde başlayıp <strong>{pv.schedule.estimatedEndDate}</strong>{' '}
+                          tarihinde tamamlanacaktır.
                         </span>
                       </div>
                       <span className="bg-emerald-600 text-white font-bold px-2.5 py-1 rounded-md shrink-0">

@@ -9,6 +9,74 @@ import PineappleIcon from '@/components/PineappleIcon'
 
 export const dynamic = 'force-dynamic'
 
+function getDisplayTiers(pkg: any) {
+  const rawTiers = Array.isArray(pkg.custom_duration_prices) ? pkg.custom_duration_prices : []
+  const titleLower = String(pkg.title || '').toLocaleLowerCase('tr-TR')
+  const categoryLower = String(pkg.category || '').toLocaleLowerCase('tr-TR')
+  const slugLower = String(pkg.slug || '').toLowerCase()
+
+  const isOffice =
+    titleLower.includes('ofis') ||
+    titleLower.includes('office') ||
+    categoryLower.includes('ofis') ||
+    slugLower.includes('ofis') ||
+    slugLower.includes('office')
+
+  const isJuice =
+    (titleLower.includes('juice') ||
+      titleLower.includes('sıvı detoks') ||
+      titleLower.includes('sivi detoks') ||
+      slugLower.includes('juice') ||
+      slugLower.includes('sivi-detoks')) &&
+    !titleLower.includes('21') &&
+    !slugLower.includes('21')
+
+  if (isJuice) {
+    const under3 = rawTiers
+      .filter((t: any) => Number(t.days) >= 1 && Number(t.days) <= 3)
+      .sort((a: any, b: any) => Number(a.days) - Number(b.days))
+
+    if (under3.length <= 1) {
+      const baseDaily =
+        under3.length === 1 && Number(under3[0].total_price) > 0
+          ? Math.round(Number(under3[0].total_price) / Math.max(1, Number(under3[0].days)))
+          : Number(pkg.daily_base_price || 0)
+      return {
+        isOffice,
+        tiers: [1, 2, 3].map((d) => ({
+          days: d,
+          label: `${d} Günlük Paket`,
+          total_price: baseDaily * d,
+          daily_display: baseDaily,
+        })),
+      }
+    }
+
+    return { isOffice, tiers: under3 }
+  }
+
+  if (isOffice) {
+    const byDays = new Map<number, any>()
+    rawTiers.forEach((tier: any) => {
+      const d = Number(tier.days)
+      const existing = byDays.get(d)
+      if (!existing || Number(tier.total_price) < Number(existing.total_price)) {
+        byDays.set(d, {
+          ...tier,
+          days: d,
+          label: `${d} Günlük (Tek Ana Öğün / Baz Fiyat)`,
+        })
+      }
+    })
+    return {
+      isOffice: true,
+      tiers: Array.from(byDays.values()).sort((a, b) => a.days - b.days),
+    }
+  }
+
+  return { isOffice: false, tiers: rawTiers }
+}
+
 export default async function PricingTablePage() {
   const supabase = await createClient()
 
@@ -29,7 +97,7 @@ export default async function PricingTablePage() {
         <div className="bg-gradient-to-r from-emerald-950 to-slate-900 text-white rounded-3xl p-8 sm:p-10 space-y-3 shadow-lg">
           <span className="inline-flex items-center gap-1.5 text-xs font-bold bg-emerald-500/20 text-emerald-300 px-3 py-1 rounded-full">
             <PineappleIcon className="w-3.5 h-3.5" />
-            Şeffaf & Kademeli Fiyat Tablosu
+            Şeffaf &amp; Kademeli Fiyat Tablosu
           </span>
           <h1 className="text-2xl sm:text-4xl font-black">
             Diyet ve Detoks Paket Fiyatlarımız
@@ -42,9 +110,7 @@ export default async function PricingTablePage() {
         {/* Paketlerin Gün Sayısına Göre Karşılaştırma Listesi */}
         <div className="space-y-4">
           {packages.map((pkg) => {
-            const tiers = Array.isArray(pkg.custom_duration_prices)
-              ? pkg.custom_duration_prices
-              : []
+            const { isOffice, tiers } = getDisplayTiers(pkg)
 
             return (
               <div
@@ -78,7 +144,7 @@ export default async function PricingTablePage() {
                     href={`/paketler/${pkg.slug}`}
                     className="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold px-5 py-3 rounded-xl flex items-center gap-2 transition"
                   >
-                    Paketi Seç & Mahalle Hesapla
+                    Paketi Seç &amp; Mahalle Hesapla
                     <ArrowRight className="w-4 h-4" />
                   </Link>
                 </div>
@@ -114,6 +180,12 @@ export default async function PricingTablePage() {
                     )
                   })}
                 </div>
+
+                {isOffice && (
+                  <p className="text-[11px] text-slate-500 bg-slate-50 border border-slate-200/80 rounded-xl px-3.5 py-2">
+                    <strong className="text-slate-700">Öğün Seçenekleri:</strong> Tek Ana Öğün, 1 Ana + 1 Ara ve 1 Ana + 2 Ara (Et Sever / Vejetaryen) seçeneklerini paket detay sayfasında özelleştirebilirsiniz.
+                  </p>
+                )}
               </div>
             )
           })}
@@ -127,7 +199,7 @@ export default async function PricingTablePage() {
             </span>
           </div>
           <Link href="/iletisim" className="text-emerald-700 font-extrabold hover:underline">
-            Kurumsal & Toplu Sipariş Teklifi Al &rarr;
+            Kurumsal &amp; Toplu Sipariş Teklifi Al &rarr;
           </Link>
         </div>
       </main>
