@@ -4,7 +4,8 @@
 import { useState, useEffect, useMemo } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { format, isAfter, parseISO, startOfDay } from 'date-fns'
+import { addDays, format, isAfter, isSaturday, parseISO, startOfDay } from 'date-fns'
+import { tr } from 'date-fns/locale'
 import { createClient } from '@/lib/supabase/client'
 import { formatTRY } from '@/lib/pricing-engine'
 import {
@@ -44,6 +45,111 @@ function formatDateTR(dateStr?: string | null): string {
   }
 }
 
+function formatDayShortTR(dateStr?: string | null): string {
+  if (!dateStr) return ''
+  try {
+    return format(parseISO(String(dateStr).slice(0, 10)), 'EEE', { locale: tr })
+  } catch {
+    return ''
+  }
+}
+
+interface DisplayDeliveryCard {
+  cardKey: string
+  deliveryId: string
+  displayDate: string
+  eligibilityDate: string
+  packageQuantity: number
+  status: string
+  freezePart: 'full' | 'saturday' | 'sunday'
+  subtitle: string
+  tempAddressDate: string
+}
+
+function buildDeliveryCards(deliveries: any[]): DisplayDeliveryCard[] {
+  const sorted = [...(deliveries || [])].sort((a, b) =>
+    String(a.delivery_date || '').localeCompare(String(b.delivery_date || ''))
+  )
+
+  const cards: DisplayDeliveryCard[] = []
+
+  for (const del of sorted) {
+    const dateStr = del.delivery_date
+    const isSat = isSaturday(parseISO(dateStr))
+    const qty = Number(del.package_quantity || 1)
+    const noteUpper = String(del.delivery_note || '').toLocaleUpperCase('tr-TR')
+    const isSundayOnlyLeft =
+      isSat && del.status === 'scheduled' && qty === 1 && noteUpper.includes('PAZAR MENÜSÜ')
+
+    if (isSat && del.status === 'scheduled' && qty === 2) {
+      const sunStr = format(addDays(parseISO(dateStr), 1), 'yyyy-MM-dd')
+      cards.push({
+        cardKey: `${del.id}-sat`,
+        deliveryId: del.id,
+        displayDate: dateStr,
+        eligibilityDate: dateStr,
+        packageQuantity: 1,
+        status: 'scheduled',
+        freezePart: 'saturday',
+        subtitle: '1 Paket • Cmt Menüsü',
+        tempAddressDate: dateStr,
+      })
+      cards.push({
+        cardKey: `${del.id}-sun`,
+        deliveryId: del.id,
+        displayDate: sunStr,
+        eligibilityDate: dateStr, // Pazar paketi Cumartesi sabahı dağıtılır (Cuma 12:00 kuralı)
+        packageQuantity: 1,
+        status: 'scheduled',
+        freezePart: 'sunday',
+        subtitle: '1 Paket • Pazar Menüsü (Cmt Teslim)',
+        tempAddressDate: dateStr,
+      })
+    } else if (isSundayOnlyLeft) {
+      const sunStr = format(addDays(parseISO(dateStr), 1), 'yyyy-MM-dd')
+      cards.push({
+        cardKey: `${del.id}-sat-frozen`,
+        deliveryId: del.id,
+        displayDate: dateStr,
+        eligibilityDate: dateStr,
+        packageQuantity: 1,
+        status: 'frozen',
+        freezePart: 'saturday',
+        subtitle: 'Cmt Menüsü Donduruldu',
+        tempAddressDate: dateStr,
+      })
+      cards.push({
+        cardKey: `${del.id}-sun-active`,
+        deliveryId: del.id,
+        displayDate: sunStr,
+        eligibilityDate: dateStr,
+        packageQuantity: 1,
+        status: 'scheduled',
+        freezePart: 'sunday',
+        subtitle: '1 Paket • Pazar Menüsü (Cmt Teslim)',
+        tempAddressDate: dateStr,
+      })
+    } else {
+      cards.push({
+        cardKey: del.id,
+        deliveryId: del.id,
+        displayDate: dateStr,
+        eligibilityDate: dateStr,
+        packageQuantity: qty,
+        status: del.status,
+        freezePart: 'full',
+        subtitle:
+          del.status === 'frozen'
+            ? del.delivery_note || 'Donduruldu'
+            : `${qty} Paket${isSat && qty === 2 ? ' (Cmt + Pazar)' : ''}`,
+        tempAddressDate: dateStr,
+      })
+    }
+  }
+
+  return cards.sort((a, b) => a.displayDate.localeCompare(b.displayDate))
+}
+
 export default function CustomerAccountPage() {
   const router = useRouter()
   const [menus, setMenus] = useState<any[]>([])
@@ -51,7 +157,6 @@ export default function CustomerAccountPage() {
   const [authUser, setAuthUser] = useState<any>(null)
   const [activeTab, setActiveTab] = useState<'profile' | 'orders'>('profile')
 
-  // Lojistik Lokasyon Listeleri
   const [cities, setCities] = useState<any[]>([])
   const [districts, setDistricts] = useState<any[]>([])
   const [neighborhoods, setNeighborhoods] = useState<any[]>([])
@@ -85,9 +190,8 @@ export default function CustomerAccountPage() {
   const [orders, setOrders] = useState<any[]>([])
   const [guestSearch, setGuestSearch] = useState('')
   const [loadingOrders, setLoadingOrders] = useState(false)
-  const [freezingId, setFreezingId] = useState<string | null>(null)
+  const [freezingKey, setFreezingKey] = useState<string | null>(null)
 
-  // Sipariş Adres Değişikliği Modal State'i (Kalıcı + 1 Günlük Tarihli + Kurye Notu)
   const [addressModalOrder, setAddressModalOrder] = useState<any | null>(null)
   const [addrChangeMode, setAddrChangeMode] = useState<'single_day' | 'permanent'>('single_day')
   const [addrTargetDate, setAddrTargetDate] = useState<string>('')
@@ -153,7 +257,9 @@ export default function CustomerAccountPage() {
 
         const matchedCity =
           loadedCities.find((c) => c.id === prof?.city_id) ||
-          loadedCities.find((c) => c.name?.toLowerCase() === (prof?.city || 'istanbul').toLowerCase()) ||
+          loadedCities.find(
+            (c) => c.name?.toLowerCase() === (prof?.city || 'istanbul').toLowerCase()
+          ) ||
           loadedCities[0]
 
         const matchedDistrict =
@@ -327,30 +433,37 @@ export default function CustomerAccountPage() {
     }
   }
 
-  const handleFreezeDelivery = async (deliveryId: string, orderId: string, dateStr: string) => {
-    const check = getFreezeEligibility(dateStr)
+  const handleFreezeDelivery = async (card: DisplayDeliveryCard, orderId: string) => {
+    const check = getFreezeEligibility(card.eligibilityDate)
     if (!check.canFreeze) {
       alert(check.reason)
       return
     }
 
-    if (
-      !confirm(
-        `${formatDateTR(dateStr)} tarihli teslimatı dondurup paket sonuna +1 gün eklemek istiyor musunuz?`
-      )
-    )
-      return
-    setFreezingId(deliveryId)
+    const dayLabel =
+      card.freezePart === 'sunday'
+        ? `${formatDateTR(card.displayDate)} Pazar menüsünü`
+        : card.freezePart === 'saturday'
+        ? `${formatDateTR(card.displayDate)} Cumartesi menüsünü (Cumartesi sabahı sadece Pazar menünüz gelecektir)`
+        : `${formatDateTR(card.displayDate)} tarihli teslimatı`
+
+    if (!confirm(`${dayLabel} dondurup paket sonuna +1 gün eklemek istiyor musunuz?`)) return
+
+    setFreezingKey(card.cardKey)
     const res = await fetch('/api/admin', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         action: 'freeze_delivery_day',
-        payload: { deliveryId, orderId },
+        payload: {
+          deliveryId: card.deliveryId,
+          orderId,
+          freezePart: card.freezePart,
+        },
       }),
     })
     const data = await res.json()
-    setFreezingId(null)
+    setFreezingKey(null)
     if (res.ok) {
       alert(`Gün donduruldu! Yeni paket bitiş tarihiniz: ${formatDateTR(data.newEndDate)}`)
       if (guestSearch) {
@@ -500,7 +613,9 @@ export default function CustomerAccountPage() {
               {healthMetrics && (
                 <div className="bg-white/10 border border-white/15 rounded-2xl px-4 py-2.5 flex items-center gap-4 text-xs">
                   <div>
-                    <span className="block text-white/60 text-[10px]">VKİ (Vücut Kitle Endeksi)</span>
+                    <span className="block text-white/60 text-[10px]">
+                      VKİ (Vücut Kitle Endeksi)
+                    </span>
                     <strong className="text-base font-black text-white">
                       {healthMetrics.bmi} ({healthMetrics.bmiLabel})
                     </strong>
@@ -583,7 +698,6 @@ export default function CustomerAccountPage() {
         {authUser && activeTab === 'profile' && (
           <div className="space-y-8">
             <form onSubmit={handleSaveProfile} className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-              {/* SOL: Kişisel, Adres ve Fatura Bilgileri */}
               <div className="lg:col-span-7 space-y-6">
                 <div className="bg-white rounded-3xl p-6 sm:p-8 border border-slate-200 space-y-5">
                   <h2 className="text-lg font-extrabold text-slate-900 flex items-center gap-2">
@@ -593,7 +707,9 @@ export default function CustomerAccountPage() {
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     <div>
-                      <label className="block text-xs font-bold text-slate-600 mb-1">Ad Soyad</label>
+                      <label className="block text-xs font-bold text-slate-600 mb-1">
+                        Ad Soyad
+                      </label>
                       <input
                         type="text"
                         value={profile.full_name}
@@ -746,7 +862,6 @@ export default function CustomerAccountPage() {
                   </div>
                 </div>
 
-                {/* Fatura Tercihi */}
                 <div className="bg-white rounded-3xl p-6 sm:p-8 border border-slate-200 space-y-4">
                   <h2 className="text-base font-extrabold text-slate-900 flex items-center gap-2">
                     <FileText className="w-5 h-5 text-[#51a885]" />
@@ -789,7 +904,6 @@ export default function CustomerAccountPage() {
                 </div>
               </div>
 
-              {/* SAĞ: VKİ & Kalori Hesaplama Paneli */}
               <div className="lg:col-span-5 bg-white rounded-3xl p-6 sm:p-8 border border-slate-200 space-y-5 h-fit">
                 <h2 className="text-lg font-extrabold text-slate-900 flex items-center gap-2">
                   <Activity className="w-5 h-5 text-[#eab130]" />
@@ -937,7 +1051,6 @@ export default function CustomerAccountPage() {
               </div>
             </form>
 
-            {/* KİLO & FORM GELİŞİM GRAFİĞİ */}
             <WeightProgressTracker
               userId={authUser.id}
               currentWeight={profile.weight_kg ? Number(profile.weight_kg) : null}
@@ -975,13 +1088,13 @@ export default function CustomerAccountPage() {
               </button>
             </form>
 
-            {/* Dondurma, Adres Değişikliği ve Teslimat Saatleri Bilgi Bandı */}
             <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
               <div className="bg-blue-50/80 border border-blue-200 rounded-2xl px-4 py-3 text-xs text-blue-950 flex items-start gap-2.5">
                 <Clock className="w-4 h-4 text-blue-600 shrink-0 mt-0.5" />
                 <span>
-                  <strong>Gün Dondurma Kuralı:</strong> Teslimat gününden en geç{' '}
-                  <strong>1 gün önce saat 12:00&apos;ye kadar</strong> tek tıkla gününüzü dondurabilirsiniz.
+                  <strong>Gün Dondurma Kuralı:</strong> Normal günler için{' '}
+                  <strong>1 gün önce saat 12:00</strong>, Cumartesi ve Pazar paketleri için{' '}
+                  <strong>Cuma saat 12:00&apos;ye kadar</strong> ayrı ayrı dondurabilirsiniz.
                 </span>
               </div>
 
@@ -1003,13 +1116,12 @@ export default function CustomerAccountPage() {
                     <strong>06:00 – 09:30</strong> saatleri arasında gerçekleştirilmektedir.
                   </p>
                   <p>
-                    Kurye ekiplerimizin planlı teslimat güzergâhları doğrultusunda teslimat saatleri
-                    kişiye özel olarak belirlenememektedir.
-                  </p>
-                  <p>
                     Özel teslimat saati talepleriniz için{' '}
                     <a
-                      href={`https://wa.me/${(settings?.whatsapp || '905421482021').replace(/\D/g, '')}`}
+                      href={`https://wa.me/${(settings?.whatsapp || '905421482021').replace(
+                        /\D/g,
+                        ''
+                      )}`}
                       target="_blank"
                       rel="noreferrer"
                       className="font-bold underline text-emerald-700 hover:text-emerald-900"
@@ -1037,10 +1149,11 @@ export default function CustomerAccountPage() {
               </div>
             ) : (
               orders.map((order) => {
-                const deliveries = [...(order.order_deliveries || [])].sort((a, b) =>
-                  a.delivery_date.localeCompare(b.delivery_date)
-                )
-                const eligibleAddressDates = deliveries
+                const rawDeliveries = order.order_deliveries || []
+                const displayCards = buildDeliveryCards(rawDeliveries)
+
+                const eligibleAddressDates = [...rawDeliveries]
+                  .sort((a, b) => a.delivery_date.localeCompare(b.delivery_date))
                   .filter(
                     (d) =>
                       d.status === 'scheduled' &&
@@ -1099,13 +1212,15 @@ export default function CustomerAccountPage() {
                           </strong>
                         </div>
 
-                        {deliveries.some(
-                          (d) => d.status === 'scheduled' && d.delivery_date > todayIstanbulStr
+                        {rawDeliveries.some(
+                          (d: any) => d.status === 'scheduled' && d.delivery_date > todayIstanbulStr
                         ) && (
                           <div className="flex flex-wrap gap-2">
                             <button
                               type="button"
-                              onClick={() => openAddressModal(order, eligibleAddressDates, 'single_day')}
+                              onClick={() =>
+                                openAddressModal(order, eligibleAddressDates, 'single_day')
+                              }
                               className={`text-xs font-bold px-3.5 py-2 rounded-xl inline-flex items-center gap-1.5 cursor-pointer transition ${
                                 eligibleAddressDates.length > 0
                                   ? 'bg-indigo-50 hover:bg-indigo-100 text-indigo-900 border border-indigo-300'
@@ -1117,7 +1232,9 @@ export default function CustomerAccountPage() {
                             </button>
                             <button
                               type="button"
-                              onClick={() => openAddressModal(order, eligibleAddressDates, 'permanent')}
+                              onClick={() =>
+                                openAddressModal(order, eligibleAddressDates, 'permanent')
+                              }
                               className={`text-xs font-bold px-3.5 py-2 rounded-xl inline-flex items-center gap-1.5 cursor-pointer transition ${
                                 eligibleAddressDates.length > 0
                                   ? 'bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300'
@@ -1146,38 +1263,43 @@ export default function CustomerAccountPage() {
                     </div>
 
                     <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-6 gap-2.5">
-                      {deliveries.map((del) => {
-                        const freezeCheck = getFreezeEligibility(del.delivery_date)
-                        const isScheduled = del.status === 'scheduled'
+                      {displayCards.map((card) => {
+                        const freezeCheck = getFreezeEligibility(card.eligibilityDate)
+                        const isScheduled = card.status === 'scheduled'
                         const isFutureButLocked =
                           isScheduled &&
                           !freezeCheck.canFreeze &&
-                          isAfter(parseISO(del.delivery_date), today)
-                        const dayTempAddress = tempAddresses[del.delivery_date]
+                          isAfter(parseISO(card.eligibilityDate), today)
+                        const dayTempAddress = tempAddresses[card.tempAddressDate]
 
                         return (
                           <div
-                            key={del.id}
+                            key={card.cardKey}
                             className={`p-3 rounded-2xl border text-xs flex flex-col justify-between gap-2 ${
-                              del.status === 'frozen'
+                              card.status === 'frozen'
                                 ? 'bg-blue-50 border-blue-200 text-blue-800'
-                                : del.status === 'delivered'
+                                : card.status === 'delivered'
                                 ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
                                 : dayTempAddress
                                 ? 'bg-indigo-50/70 border-indigo-300 text-indigo-950'
                                 : isFutureButLocked
                                 ? 'bg-amber-50/70 border-amber-200 text-amber-900'
+                                : card.freezePart === 'sunday'
+                                ? 'bg-emerald-50/40 border-emerald-200'
                                 : 'bg-white border-slate-200'
                             }`}
                           >
                             <div>
-                              <strong className="block">
-                                {formatDateTR(del.delivery_date)}
-                              </strong>
-                              <span className="text-[11px] opacity-80">
-                                {del.package_quantity} Paket
+                              <div className="flex items-center justify-between gap-1">
+                                <strong className="block">{formatDateTR(card.displayDate)}</strong>
+                                <span className="text-[10px] font-extrabold uppercase text-slate-400">
+                                  {formatDayShortTR(card.displayDate)}
+                                </span>
+                              </div>
+                              <span className="text-[10px] opacity-85 block mt-0.5 leading-snug">
+                                {card.subtitle}
                               </span>
-                              {dayTempAddress && (
+                              {dayTempAddress && card.freezePart !== 'sunday' && (
                                 <span
                                   title={dayTempAddress}
                                   className="mt-1 block bg-indigo-600 text-white text-[9px] font-bold px-1.5 py-0.5 rounded line-clamp-2"
@@ -1187,13 +1309,13 @@ export default function CustomerAccountPage() {
                               )}
                             </div>
 
-                            {del.status === 'frozen' && (
+                            {card.status === 'frozen' && (
                               <span className="text-[10px] font-bold text-blue-700 flex items-center gap-1">
                                 <Snowflake className="w-3 h-3" /> Donduruldu
                               </span>
                             )}
 
-                            {del.status === 'delivered' && (
+                            {card.status === 'delivered' && (
                               <span className="text-[10px] font-bold text-emerald-700 flex items-center gap-1">
                                 <CheckCircle2 className="w-3 h-3" /> Teslim Edildi
                               </span>
@@ -1202,14 +1324,12 @@ export default function CustomerAccountPage() {
                             {isScheduled && freezeCheck.canFreeze && (
                               <button
                                 type="button"
-                                disabled={freezingId === del.id}
+                                disabled={freezingKey === card.cardKey}
                                 title={freezeCheck.reason}
-                                onClick={() =>
-                                  handleFreezeDelivery(del.id, order.id, del.delivery_date)
-                                }
+                                onClick={() => handleFreezeDelivery(card, order.id)}
                                 className="w-full bg-blue-600 hover:bg-blue-700 text-white font-bold py-1.5 rounded-lg text-[11px] cursor-pointer transition"
                               >
-                                {freezingId === del.id ? '...' : 'Günü Dondur'}
+                                {freezingKey === card.cardKey ? '...' : 'Günü Dondur'}
                               </button>
                             )}
 
@@ -1235,7 +1355,7 @@ export default function CustomerAccountPage() {
         )}
       </main>
 
-      {/* SİPARİŞ ADRES DEĞİŞİKLİĞİ MODALI (1 GÜNLÜK TARİHLİ VEYA KALICI + KURYE NOTU) */}
+      {/* SİPARİŞ ADRES DEĞİŞİKLİĞİ MODALI */}
       {addressModalOrder && (
         <div className="fixed inset-0 bg-slate-950/70 z-50 flex items-center justify-center p-4">
           <form
@@ -1260,7 +1380,6 @@ export default function CustomerAccountPage() {
               </button>
             </div>
 
-            {/* DEĞİŞİKLİK TÜRÜ SEÇİMİ */}
             <div className="grid grid-cols-2 gap-2 bg-slate-100 p-1 rounded-2xl">
               <button
                 type="button"
@@ -1289,7 +1408,6 @@ export default function CustomerAccountPage() {
               </button>
             </div>
 
-            {/* 1 GÜNLÜK SEÇİLDİYSE GEÇERLİ TARİH SEÇİMİ */}
             {addrChangeMode === 'single_day' && (
               <div className="bg-indigo-50/70 border border-indigo-200 rounded-xl p-3 space-y-1.5">
                 <label className="block text-xs font-bold text-indigo-950">

@@ -143,7 +143,8 @@ export function getDeliveryCountdownInfo(
 
 /**
  * Paket Dondurma Zaman Kuralı:
- * Teslimat gününden 1 gün önce saat 12:00'ye (İstanbul saati) kadar dondurulabilir.
+ * - Normal günler (Pazartesi - Cumartesi): 1 gün önce saat 12:00'ye (İstanbul saati) kadar.
+ * - Pazar paketi (Cumartesi sabahı dağıtıldığı için): Cuma saat 12:00'ye kadar.
  */
 export function getFreezeEligibility(
   deliveryDateStr: string,
@@ -154,11 +155,13 @@ export function getFreezeEligibility(
   deadlineText: string
 } {
   const { istanbulDayStart, hour } = getIstanbulNow(now)
-  const targetDay = startOfDay(parseISO(deliveryDateStr))
-  const deadlineDay = subDays(targetDay, 1)
+  const rawTarget = startOfDay(parseISO(deliveryDateStr))
+  // Pazar paketi Cumartesi sabahı teslim edildiği için efektif sevkiyat günü Cumartesi'dir
+  const effectiveDeliveryDay = isSunday(rawTarget) ? subDays(rawTarget, 1) : rawTarget
+  const deadlineDay = subDays(effectiveDeliveryDay, 1)
   const deadlineText = `${format(deadlineDay, 'dd.MM.yyyy')} saat 12:00`
 
-  if (targetDay <= istanbulDayStart) {
+  if (effectiveDeliveryDay <= istanbulDayStart) {
     return {
       canFreeze: false,
       reason: 'Bu teslimat günü başladığı veya geçtiği için dondurulamaz.',
@@ -166,9 +169,10 @@ export function getFreezeEligibility(
     }
   }
 
-  const isDeadlineToday =
-    format(deadlineDay, 'yyyy-MM-dd') === format(istanbulDayStart, 'yyyy-MM-dd')
-  if (isDeadlineToday && hour >= 12) {
+  const todayStr = format(istanbulDayStart, 'yyyy-MM-dd')
+  const deadlineStr = format(deadlineDay, 'yyyy-MM-dd')
+
+  if (todayStr > deadlineStr || (todayStr === deadlineStr && hour >= 12)) {
     return {
       canFreeze: false,
       reason: `Mutfak hazırlığı başladığı için dondurma süresi doldu (Son işlem: ${deadlineText}).`,
@@ -205,15 +209,12 @@ export function getAddressChangeEligibility(
   let deadlineHour: number
 
   if (dow === 1) {
-    // Pazartesi teslimatı -> en geç Cumartesi 12:00
     deadlineDay = subDays(targetDay, 2)
     deadlineHour = 12
   } else if (dow === 0) {
-    // Pazar teslimatı -> en geç Cuma 14:00
     deadlineDay = subDays(targetDay, 2)
     deadlineHour = 14
   } else {
-    // Salı - Cumartesi teslimatları -> 1 gün önce 14:00
     deadlineDay = subDays(targetDay, 1)
     deadlineHour = 14
   }

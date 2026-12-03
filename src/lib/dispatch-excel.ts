@@ -81,7 +81,7 @@ function get21DayPhaseLabel(item: any, selectedDate: string, allDeliveries: any[
   return '3. HAFTA'
 }
 
-export function extractCustomizationNote(order: any): string {
+export function extractCustomizationNote(order: any, deliveryNote?: string | null): string {
   const parts: string[] = []
   const rawTitle = String(order?.package_title || '')
 
@@ -92,6 +92,10 @@ export function extractCustomizationNote(order: any): string {
 
   if (order?.special_ops_note && String(order.special_ops_note).trim()) {
     parts.push(String(order.special_ops_note).trim())
+  }
+
+  if (deliveryNote && String(deliveryNote).trim()) {
+    parts.push(String(deliveryNote).trim())
   }
 
   return parts.length > 0 ? parts.join(' | ') : '-'
@@ -186,7 +190,7 @@ export async function exportStyledDispatchExcel(
 
   const ws = wb.addWorksheet(`URETIM_${selectedDate}`, {
     pageSetup: {
-      paperSize: 9, // A4
+      paperSize: 9,
       orientation: 'landscape',
       fitToPage: true,
       fitToWidth: 1,
@@ -215,13 +219,13 @@ export async function exportStyledDispatchExcel(
   ]
 
   ws.columns = [
-    { width: 12 }, // 1: ADET
-    { width: 22 }, // 2: AD SOYAD
-    { width: 26 }, // 3: PAKET
-    { width: 20 }, // 4: KALORİ / DİYETİSYEN
-    { width: 24 }, // 5: ÖZELLEŞTİRME / ÖĞÜN
-    { width: 32 }, // 6: NOTLAR (MUTFAK / ALERJEN)
-    { width: 14 }, // 7: SİPARİŞ NO
+    { width: 12 },
+    { width: 22 },
+    { width: 26 },
+    { width: 20 },
+    { width: 26 },
+    { width: 32 },
+    { width: 14 },
   ]
 
   const thinBorder: Partial<ExcelJS.Borders> = {
@@ -231,7 +235,6 @@ export async function exportStyledDispatchExcel(
     right: { style: 'thin', color: { argb: 'FFCBD5E1' } },
   }
 
-  // 1. Satır: Üst Başlık
   ws.mergeCells(1, 1, 1, headers.length)
   const titleCell = ws.getCell('A1')
   titleCell.value = toUpperTR(`DIETBOX GÜNLÜK ÜRETİM (MUTFAK) LİSTESİ — ${selectedDate}`)
@@ -240,18 +243,16 @@ export async function exportStyledDispatchExcel(
   titleCell.alignment = { horizontal: 'center', vertical: 'middle' }
   ws.getRow(1).height = 26
 
-  // 2. Satır: Renk Bilgilendirme
   ws.mergeCells(2, 1, 2, headers.length)
   const legendCell = ws.getCell('A2')
   legendCell.value = toUpperTR(
-    'RENK BİLGİLENDİRME: SARI HÜCRE = SON 48 SAATTE PAKET VEYA KALORİ DEĞİŞİKLİĞİ'
+    'RENK BİLGİLENDİRME: SARI HÜCRE = SON 48 SAATTE PAKET / KALORİ DEĞİŞİKLİĞİ VEYA CUMARTESİ/PAZAR MENÜ DEĞİŞİKLİĞİ'
   )
   legendCell.font = { name: 'Calibri', italic: true, size: 8, color: { argb: 'FF475569' } }
   legendCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF8FAFC' } }
   legendCell.alignment = { horizontal: 'center', vertical: 'middle' }
   ws.getRow(2).height = 16
 
-  // 3. Satır: Tablo Başlıkları
   const headerRow = ws.getRow(3)
   headerRow.height = 24
   headers.forEach((h, i) => {
@@ -271,11 +272,13 @@ export async function exportStyledDispatchExcel(
 
     const qty = Number(item.package_quantity || 1)
     const dietitianInfo = extractDietitianAndCalorieNote(order)
-    const customInfo = extractCustomizationNote(order)
+    const deliveryNote = String(item.delivery_note || '').trim()
+    const customInfo = extractCustomizationNote(order, deliveryNote)
     const allergenNote = (order.order_note || '').trim() || '-'
 
     const pkgChanged = isRecentlyChanged(order, 'package', selectedDate)
     const calChanged = isRecentlyChanged(order, 'calorie', selectedDate)
+    const isMenuOverride = deliveryNote.toLocaleUpperCase('tr-TR').includes('PAZAR MENÜSÜ')
 
     const row = ws.addRow([
       toUpperTR(qty > 1 ? `${qty} PAKET\n(ÇİFT)` : '1 PAKET'),
@@ -307,6 +310,10 @@ export async function exportStyledDispatchExcel(
         fontColor = 'FF713F12'
         isBold = true
       } else if (colNumber === 4 && calChanged) {
+        fgColor = 'FFFDE047'
+        fontColor = 'FF713F12'
+        isBold = true
+      } else if (colNumber === 5 && isMenuOverride) {
         fgColor = 'FFFDE047'
         fontColor = 'FF713F12'
         isBold = true

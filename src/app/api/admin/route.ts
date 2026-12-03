@@ -352,9 +352,14 @@ export async function POST(request: Request) {
       return NextResponse.json({ success: true })
     }
 
-    // 9. PAKET DONDURMA / TESLİMAT ERTELEME (Sunucu Taraflı 12:00 & Geçmiş Tarih Kilidi + Mail)
+    // 9. PAKET DONDURMA / TESLİMAT ERTELEME (Cumartesi / Pazar Bağımsız Dondurma Destekli)
     if (action === 'freeze_delivery_day') {
-      const { deliveryId, orderId } = payload
+      const { deliveryId, orderId, freezePart = 'full' } = payload as {
+        deliveryId: string
+        orderId: string
+        freezePart?: 'full' | 'saturday' | 'sunday'
+      }
+
       const { data: targetDelivery } = await supabase
         .from('order_deliveries')
         .select('*')
@@ -373,26 +378,103 @@ export async function POST(request: Request) {
       const { data: order } = await supabase.from('orders').select('*').eq('id', orderId).single()
       const { data: allDeliveries } = await supabase
         .from('order_deliveries')
-        .select('delivery_date')
+        .select('delivery_date, status')
         .eq('order_id', orderId)
         .order('delivery_date', { ascending: false })
       const { data: blocks } = await supabase.from('calendar_blocks').select('blocked_date')
 
       const blockedSet = new Set((blocks || []).map((b) => b.blocked_date))
-      const lastDate = allDeliveries?.[0]?.delivery_date || order.estimated_end_date
-      const newEndDate = getNextValidDeliveryDate(
-        lastDate,
-        order.delivery_schedule_type,
-        blockedSet
-      )
+      let lastDate = allDeliveries?.[0]?.delivery_date || order.estimated_end_date
 
-      await supabase.from('order_deliveries').update({ status: 'frozen' }).eq('id', deliveryId)
-      await supabase.from('order_deliveries').insert({
-        order_id: orderId,
-        delivery_date: newEndDate,
-        package_quantity: targetDelivery.package_quantity,
-        status: 'scheduled',
-      })
+      const isSatDouble =
+        isSaturday(parseISO(targetDelivery.delivery_date)) &&
+        Number(targetDelivery.package_quantity || 1) === 2
+
+      const isRemainingSundayOnly =
+        isSaturday(parseISO(targetDelivery.delivery_date)) &&
+        Number(targetDelivery.package_quantity || 1) === 1 &&
+        String(targetDelivery.delivery_note || '').toLocaleUpperCase('tr-TR').includes('PAZAR MENÜSÜ')
+
+      const sundayDateStr = format(addDays(parseISO(targetDelivery.delivery_date), 1), 'yyyy-MM-dd')
+
+      let frozenDateForMail = targetDelivery.delivery_date
+      let packagesToAppend = 1
+
+      if (isSatDouble && freezePart === 'sunday') {
+        // Sadece Pazar paketini dondur -> Cumartesi 1 paket (Cmt menüsü) aktif kalır
+        await supabase
+          .from('order_deliveries')
+          .update({
+            package_quantity: 1,
+            delivery_note: 'Sadece Cumartesi Menüsü (Pazar Donduruldu)',
+          })
+          .eq('id', deliveryId)
+
+        // Pazar günü için görünür 'frozen' kayıt ekle (mutfak/kurye listesine girmez)
+        await supabase.from('order_deliveries').insert({
+          order_id: orderId,
+          delivery_date: sundayDateStr,
+          package_quantity: 1,
+          status: 'frozen',
+          delivery_note: 'Pazar Donduruldu',
+        })
+
+        frozenDateForMail = sundayDateStr
+        packagesToAppend = 1
+      } else if (isSatDouble && freezePart === 'saturday') {
+        // Sadece Cumartesi paketini dondur -> Cumartesi sabahı 1 paket (Pazar menüsü) gider
+        await supabase
+          .from('order_deliveries')
+          .update({
+            package_quantity: 1,
+            delivery_note: 'SADECE PAZAR MENÜSÜ (CMT DONDURULDU)',
+          })
+          .eq('id', deliveryId)
+
+        frozenDateForMail = targetDelivery.delivery_date
+        packagesToAppend = 1
+      } else if (isRemainingSundayOnly && freezePart === 'sunday') {
+        // Cumartesi zaten dondurulmuştu, şimdi Pazar da donduruluyor -> satır tamamen frozen olur
+        await supabase
+          .from('order_deliveries')
+          .update({
+            status: 'frozen',
+            delivery_note: 'Cumartesi & Pazar Donduruldu',
+          })
+          .eq('id', deliveryId)
+
+        await supabase.from('order_deliveries').insert({
+          order_id: orderId,
+          delivery_date: sundayDateStr,
+          package_quantity: 1,
+          status: 'frozen',
+          delivery_note: 'Pazar Donduruldu',
+        })
+
+        frozenDateForMail = sundayDateStr
+        packagesToAppend = 1
+      } else {
+        // Standart tek gün (veya tüm satır) dondurma
+        await supabase.from('order_deliveries').update({ status: 'frozen' }).eq('id', deliveryId)
+        packagesToAppend = Math.max(1, Number(targetDelivery.package_quantity || 1))
+      }
+
+      // Dondurulan paket sayısı kadar (her seferinde 1'er paket olarak) paket sonuna yeni gün ekle
+      let newEndDate = lastDate
+      for (let i = 0; i < packagesToAppend; i++) {
+        newEndDate = getNextValidDeliveryDate(
+          newEndDate,
+          order.delivery_schedule_type,
+          blockedSet
+        )
+        await supabase.from('order_deliveries').insert({
+          order_id: orderId,
+          delivery_date: newEndDate,
+          package_quantity: 1,
+          status: 'scheduled',
+        })
+      }
+
       await supabase.from('orders').update({ estimated_end_date: newEndDate }).eq('id', orderId)
 
       await sendFreezeEmails({
@@ -400,7 +482,7 @@ export async function POST(request: Request) {
         customerName: order.customer_name,
         customerEmail: order.customer_email,
         customerPhone: order.customer_phone,
-        frozenDate: targetDelivery.delivery_date,
+        frozenDate: frozenDateForMail,
         newEndDate,
       })
 
