@@ -19,6 +19,7 @@ import OrderDetailModal from '@/components/admin/OrderDetailModal'
 import PopupManager from '@/components/admin/PopupManager'
 import AddonsManager from '@/components/admin/AddonsManager'
 import NewsletterSubscribers from '@/components/admin/NewsletterSubscribers'
+import { printDispatchLabels80x80 } from '@/lib/dispatch-labels'
 import {
   LayoutDashboard,
   Truck,
@@ -33,6 +34,7 @@ import {
   Printer,
   Snowflake,
   BellRing,
+  Tag,
   Plus,
   Save,
   Trash2,
@@ -1069,6 +1071,15 @@ export default function AdminDashboardPage() {
                   >
                     <FileSpreadsheet className="w-4 h-4" />
                     Excel (.xlsx) İndir
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => printDispatchLabels80x80(dailyDispatchList, selectedDate)}
+                    disabled={dailyDispatchList.length === 0}
+                    className="bg-amber-500 hover:bg-amber-600 disabled:opacity-50 text-white text-xs font-bold px-4 py-2.5 rounded-xl flex items-center gap-2 cursor-pointer"
+                  >
+                    <Tag className="w-4 h-4" />
+                    Etiket Yazdır (80x80mm)
                   </button>
                   <button
                     onClick={() => window.print()}
