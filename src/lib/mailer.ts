@@ -1,5 +1,6 @@
 // src/lib/mailer.ts
 import nodemailer from 'nodemailer'
+import { createAdminClient } from '@/lib/supabase/server'
 
 function createTransporter() {
   const user = process.env.GMAIL_USER
@@ -18,20 +19,68 @@ function createTransporter() {
   })
 }
 
-function wrapEmailLayout(title: string, contentHtml: string) {
+async function getBrandLogoUrl(): Promise<string> {
+  const baseUrl = (
+    process.env.NEXT_PUBLIC_SITE_URL || 'https://dietbox-web.vercel.app'
+  ).replace(/\/$/, '')
+
+  try {
+    const supabase = createAdminClient()
+    const { data } = await supabase
+      .from('system_settings')
+      .select('value')
+      .eq('key', 'general_settings')
+      .single()
+
+    const rawLogo = String(data?.value?.logo_url || '').trim()
+    if (rawLogo) {
+      if (rawLogo.startsWith('http://') || rawLogo.startsWith('https://')) {
+        return rawLogo
+      }
+      return `${baseUrl}${rawLogo.startsWith('/') ? '' : '/'}${rawLogo}`
+    }
+  } catch {
+    // Varsayılan logo URL'sine düş
+  }
+
+  return `${baseUrl}/images/logo.png`
+}
+
+async function wrapEmailLayout(title: string, contentHtml: string) {
+  const logoUrl = await getBrandLogoUrl()
+
   return `
-    <div style="font-family: Arial, sans-serif; background-color: #f4f7f5; padding: 24px; color: #0f172a;">
-      <div style="max-width: 600px; margin: 0 auto; background: #ffffff; border-radius: 16px; overflow: hidden; border: 1px solid #e2e8f0;">
-        <div style="background-color: #0d1f18; padding: 22px 28px; border-bottom: 4px solid #eab130;">
-          <h1 style="margin: 0; color: #ffffff; font-size: 20px; letter-spacing: 0.5px;">
-            DIET<span style="color: #51a885;">BOX</span> — ${title}
+    <div style="font-family: 'Segoe UI', Arial, sans-serif; background-color: #f2faf6; padding: 28px 16px; color: #0f172a;">
+      <div style="max-width: 600px; margin: 0 auto; background: #ffffff; border-radius: 20px; overflow: hidden; border: 1px solid #d5ebe0; box-shadow: 0 10px 30px rgba(13, 31, 24, 0.06);">
+        
+        <!-- Üst Altın & Yeşil Şerit -->
+        <div style="height: 5px; background: linear-gradient(90deg, #51a885 0%, #eab130 100%);"></div>
+
+        <!-- Logo Alanı (Ferah Beyaz Zemin) -->
+        <div style="background-color: #ffffff; padding: 22px 28px 16px; text-align: center; border-bottom: 1px solid #edf5f1;">
+          <img
+            src="${logoUrl}"
+            alt="DietBox"
+            style="max-height: 54px; max-width: 210px; width: auto; height: auto; display: inline-block;"
+          />
+        </div>
+
+        <!-- Başlık Bandı -->
+        <div style="background-color: #0d1f18; padding: 16px 28px; text-align: center;">
+          <h1 style="margin: 0; color: #ffffff; font-size: 17px; font-weight: 700; letter-spacing: 0.3px;">
+            ${title}
           </h1>
         </div>
-        <div style="padding: 28px; font-size: 14px; line-height: 1.6; color: #334155;">
+
+        <!-- İçerik -->
+        <div style="padding: 28px; font-size: 14px; line-height: 1.65; color: #334155;">
           ${contentHtml}
         </div>
-        <div style="background-color: #f8fafc; padding: 16px 28px; font-size: 12px; color: #64748b; border-top: 1px solid #e2e8f0; text-align: center;">
-          DietBox Adrese Teslim Diyet Yemekleri Servisi • 0 216 367 24 13 • info@dietboxtr.com
+
+        <!-- Alt Bilgi -->
+        <div style="background-color: #f7fbf9; padding: 18px 28px; font-size: 12px; color: #64748b; border-top: 1px solid #e2efe8; text-align: center; line-height: 1.6;">
+          <strong style="color: #0d1f18;">DietBox</strong> Adrese Teslim Diyet Yemekleri Servisi<br/>
+          0 216 367 24 13 &bull; WhatsApp: 0 542 148 20 21 &bull; info@dietboxtr.com
         </div>
       </div>
     </div>
@@ -79,41 +128,41 @@ export async function sendOrderEmails(order: {
   }).format(order.grandTotal)
 
   const summaryTable = `
-    <table style="width: 100%; border-collapse: collapse; margin: 16px 0; font-size: 13px;">
-      <tr><td style="padding: 8px; border-bottom: 1px solid #e2e8f0;"><strong>Sipariş No:</strong></td><td style="padding: 8px; border-bottom: 1px solid #e2e8f0;">${order.orderNumber}</td></tr>
-      <tr><td style="padding: 8px; border-bottom: 1px solid #e2e8f0;"><strong>Müşteri:</strong></td><td style="padding: 8px; border-bottom: 1px solid #e2e8f0;">${order.customerName} (${order.customerPhone})</td></tr>
-      <tr><td style="padding: 8px; border-bottom: 1px solid #e2e8f0;"><strong>Paket:</strong></td><td style="padding: 8px; border-bottom: 1px solid #e2e8f0;">${order.packageTitle} (${order.durationDays} Gün)</td></tr>
-      <tr><td style="padding: 8px; border-bottom: 1px solid #e2e8f0;"><strong>Teslimat Tarihleri:</strong></td><td style="padding: 8px; border-bottom: 1px solid #e2e8f0;">${order.startDate} &rarr; ${order.estimatedEndDate}</td></tr>
-      <tr><td style="padding: 8px; border-bottom: 1px solid #e2e8f0;"><strong>Bölge / Adres:</strong></td><td style="padding: 8px; border-bottom: 1px solid #e2e8f0;">${order.districtName} / ${order.neighborhoodName} — ${order.fullAddress}</td></tr>
-      <tr><td style="padding: 8px; border-bottom: 1px solid #e2e8f0;"><strong>Alerjen / Not:</strong></td><td style="padding: 8px; border-bottom: 1px solid #e2e8f0; color: #b91c1c;">${order.orderNote || 'Belirtilmedi'}</td></tr>
-      <tr><td style="padding: 8px;"><strong>Toplam Tutar:</strong></td><td style="padding: 8px; font-size: 16px; color: #51a885;"><strong>${formattedTotal}</strong></td></tr>
+    <table style="width: 100%; border-collapse: collapse; margin: 18px 0; font-size: 13px; background: #f8fcfa; border-radius: 12px; overflow: hidden; border: 1px solid #e2efe8;">
+      <tr><td style="padding: 10px 12px; border-bottom: 1px solid #e2efe8; color: #475569;"><strong>Sipariş No:</strong></td><td style="padding: 10px 12px; border-bottom: 1px solid #e2efe8; font-weight: 700; color: #0d1f18;">${order.orderNumber}</td></tr>
+      <tr><td style="padding: 10px 12px; border-bottom: 1px solid #e2efe8; color: #475569;"><strong>Müşteri:</strong></td><td style="padding: 10px 12px; border-bottom: 1px solid #e2efe8;">${order.customerName} (${order.customerPhone})</td></tr>
+      <tr><td style="padding: 10px 12px; border-bottom: 1px solid #e2efe8; color: #475569;"><strong>Paket:</strong></td><td style="padding: 10px 12px; border-bottom: 1px solid #e2efe8;">${order.packageTitle} (${order.durationDays} Gün)</td></tr>
+      <tr><td style="padding: 10px 12px; border-bottom: 1px solid #e2efe8; color: #475569;"><strong>Teslimat Tarihleri:</strong></td><td style="padding: 10px 12px; border-bottom: 1px solid #e2efe8;">${order.startDate} &rarr; ${order.estimatedEndDate}</td></tr>
+      <tr><td style="padding: 10px 12px; border-bottom: 1px solid #e2efe8; color: #475569;"><strong>Bölge / Adres:</strong></td><td style="padding: 10px 12px; border-bottom: 1px solid #e2efe8;">${order.districtName} / ${order.neighborhoodName} — ${order.fullAddress}</td></tr>
+      <tr><td style="padding: 10px 12px; border-bottom: 1px solid #e2efe8; color: #475569;"><strong>Alerjen / Not:</strong></td><td style="padding: 10px 12px; border-bottom: 1px solid #e2efe8; color: #b91c1c;">${order.orderNote || 'Belirtilmedi'}</td></tr>
+      <tr><td style="padding: 12px; color: #0d1f18;"><strong>Toplam Tutar:</strong></td><td style="padding: 12px; font-size: 16px; color: #51a885;"><strong>${formattedTotal}</strong></td></tr>
     </table>
   `
 
-  // Müşteriye giden mail
   if (order.customerEmail) {
+    const html = await wrapEmailLayout(
+      'Siparişiniz Onaylandı',
+      `<p>Merhaba <strong>${order.customerName}</strong>,</p>
+       <p>Siparişiniz başarıyla alınmış ve mutfak üretim takvimimize eklenmiştir. Paketleriniz sabah <strong>06:00 – 09:30</strong> aralığında kapınıza teslim edilecektir.</p>
+       ${summaryTable}
+       <p>Teslimat günlerinizi takip etmek, adres değiştirmek veya gün dondurmak için sitemizdeki <strong>Hesabım</strong> panelini kullanabilirsiniz.</p>`
+    )
     await sendSafeMail(
       order.customerEmail,
       `DietBox Siparişiniz Onaylandı (${order.orderNumber})`,
-      wrapEmailLayout(
-        'Sipariş Onayı',
-        `<p>Merhaba <strong>${order.customerName}</strong>,</p>
-         <p>Siparişiniz başarıyla alınmış ve mutfak üretim takvimimize eklenmiştir. Paketleriniz sabah 06:00 - 09:30 aralığında kapınıza teslim edilecektir.</p>
-         ${summaryTable}
-         <p>Teslimat günlerinizi takip etmek veya dondurmak için sitemizdeki <strong>Hesabım / Sipariş Takibi</strong> bölümünü kullanabilirsiniz.</p>`
-      )
+      html
     )
   }
 
-  // Admine giden mail
   if (adminEmail) {
+    const html = await wrapEmailLayout(
+      'Yeni Sipariş Bildirimi',
+      `<p>Siteden yeni bir diyet paketi siparişi alındı:</p>${summaryTable}`
+    )
     await sendSafeMail(
       adminEmail,
       `Yeni DietBox Siparişi: ${order.orderNumber} — ${order.customerName}`,
-      wrapEmailLayout(
-        'Yeni Sipariş Bildirimi',
-        `<p>Siteden yeni bir diyet paketi siparişi alındı:</p>${summaryTable}`
-      )
+      html
     )
   }
 }
@@ -131,26 +180,31 @@ export async function sendFreezeEmails(info: {
 
   const bodyHtml = `
     <p><strong>${info.orderNumber}</strong> numaralı sipariş için teslimat dondurma işlemi gerçekleştirilmiştir:</p>
-    <ul>
-      <li><strong>Müşteri:</strong> ${info.customerName} (${info.customerPhone})</li>
-      <li><strong>Dondurulan Teslimat Günü:</strong> ${info.frozenDate}</li>
-      <li><strong>Otomatik Eklenen Yeni Bitiş Tarihi:</strong> <span style="color:#51a885;font-weight:bold;">${info.newEndDate}</span></li>
-    </ul>
+    <div style="background: #f2faf6; border: 1px solid #cde5d8; border-radius: 12px; padding: 14px 18px; margin: 14px 0;">
+      <p style="margin: 4px 0;"><strong>Müşteri:</strong> ${info.customerName} (${info.customerPhone})</p>
+      <p style="margin: 4px 0;"><strong>Dondurulan Teslimat Günü:</strong> ${info.frozenDate}</p>
+      <p style="margin: 4px 0;"><strong>Yeni Paket Bitiş Tarihi:</strong> <span style="color:#51a885;font-weight:bold;">${info.newEndDate}</span></p>
+    </div>
   `
 
   if (info.customerEmail) {
+    const html = await wrapEmailLayout(
+      'Teslimat Günü Donduruldu',
+      `<p>Merhaba <strong>${info.customerName}</strong>,</p>${bodyHtml}`
+    )
     await sendSafeMail(
       info.customerEmail,
       `DietBox Teslimat Dondurma Onayı (${info.frozenDate})`,
-      wrapEmailLayout('Teslimat Günü Donduruldu', `<p>Merhaba <strong>${info.customerName}</strong>,</p>${bodyHtml}`)
+      html
     )
   }
 
   if (adminEmail) {
+    const html = await wrapEmailLayout('Gün Dondurma Bildirimi', bodyHtml)
     await sendSafeMail(
       adminEmail,
       `Mutfak & Kurye Uyarı: Gün Donduruldu (${info.orderNumber} - ${info.frozenDate})`,
-      wrapEmailLayout('Gün Dondurma Bildirimi', bodyHtml)
+      html
     )
   }
 }
@@ -163,29 +217,67 @@ export async function sendWelcomeEmails(user: {
 }) {
   const adminEmail = process.env.ADMIN_NOTIFICATION_EMAIL || process.env.GMAIL_USER || ''
 
-  await sendSafeMail(
-    user.email,
+  const customerHtml = await wrapEmailLayout(
     'DietBox Ailesine Hoş Geldiniz!',
-    wrapEmailLayout(
-      'Hoş Geldiniz',
-      `<p>Merhaba <strong>${user.fullName}</strong>,</p>
-       <p>DietBox üyeliğiniz başarıyla oluşturuldu. Müşteri panelinizden teslimat adresinizi, boy/kilo ve kalori bilgilerinizi kaydedebilir, aktif siparişlerinizi ve gün dondurma işlemlerinizi kolayca yönetebilirsiniz.</p>`
-    )
+    `<p>Merhaba <strong>${user.fullName}</strong>,</p>
+     <p>DietBox üyeliğiniz başarıyla oluşturuldu. Müşteri panelinizden teslimat adresinizi, boy/kilo ve kalori bilgilerinizi kaydedebilir, aktif siparişlerinizi ve gün dondurma işlemlerinizi kolayca yönetebilirsiniz.</p>`
   )
+  await sendSafeMail(user.email, 'DietBox Ailesine Hoş Geldiniz!', customerHtml)
 
   if (adminEmail) {
-    await sendSafeMail(
-      adminEmail,
-      `Yeni Üye Kaydı: ${user.fullName}`,
-      wrapEmailLayout(
-        'Yeni Müşteri Kaydı',
-        `<p>Siteye yeni bir müşteri kayıt oldu:</p>
-         <ul>
-           <li><strong>Ad Soyad:</strong> ${user.fullName}</li>
-           <li><strong>E-Posta:</strong> ${user.email}</li>
-           <li><strong>Telefon:</strong> ${user.phone || '-'}</li>
-         </ul>`
-      )
+    const adminHtml = await wrapEmailLayout(
+      'Yeni Müşteri Kaydı',
+      `<p>Siteye yeni bir müşteri kayıt oldu:</p>
+       <div style="background: #f8fcfa; border: 1px solid #e2efe8; border-radius: 12px; padding: 14px 18px;">
+         <p style="margin: 4px 0;"><strong>Ad Soyad:</strong> ${user.fullName}</p>
+         <p style="margin: 4px 0;"><strong>E-Posta:</strong> ${user.email}</p>
+         <p style="margin: 4px 0;"><strong>Telefon:</strong> ${user.phone || '-'}</p>
+       </div>`
     )
+    await sendSafeMail(adminEmail, `Yeni Üye Kaydı: ${user.fullName}`, adminHtml)
   }
+}
+
+// 4. KONSEPTE UYGUN TÜRKÇE ŞİFRE BELİRLEME / SIFIRLAMA MAİLİ
+export async function sendPasswordResetEmail(info: {
+  email: string
+  fullName?: string
+  resetUrl: string
+  isLegacy?: boolean
+}) {
+  const greetingName = info.fullName ? ` ${info.fullName}` : ''
+  const title = info.isLegacy ? 'Yenilenen DietBox’a Hoş Geldiniz' : 'Şifre Yenileme Talebi'
+  const intro = info.isLegacy
+    ? `<p>Merhaba<strong>${greetingName}</strong>,</p>
+       <p>Hesabınızı ve geçmiş bilgilerinizi yenilenen <strong>DietBox</strong> sistemimize güvenle aktardık. Hesap güvenliğiniz için tek seferlik yeni şifrenizi aşağıdaki butona tıklayarak hemen belirleyebilirsiniz.</p>`
+    : `<p>Merhaba<strong>${greetingName}</strong>,</p>
+       <p>DietBox hesabınız için şifre yenileme talebinde bulundunuz. Yeni şifrenizi oluşturmak için aşağıdaki butona tıklamanız yeterlidir.</p>`
+
+  const bodyHtml = `
+    ${intro}
+    <div style="text-align: center; margin: 28px 0;">
+      <a
+        href="${info.resetUrl}"
+        style="display: inline-block; background-color: #51a885; color: #ffffff; text-decoration: none; font-weight: 700; font-size: 15px; padding: 14px 32px; border-radius: 12px; box-shadow: 0 6px 16px rgba(81, 168, 133, 0.28);"
+      >
+        Yeni Şifremi Belirle
+      </a>
+    </div>
+    <div style="background-color: #fdf9ee; border: 1px solid #f3dfb0; border-radius: 12px; padding: 12px 16px; font-size: 12px; color: #713f12;">
+      <strong>Not:</strong> Buton çalışmazsa aşağıdaki bağlantıyı kopyalayıp tarayıcınıza yapıştırabilirsiniz:<br/>
+      <a href="${info.resetUrl}" style="color: #2f6f55; word-break: break-all;">${info.resetUrl}</a>
+    </div>
+    <p style="margin-top: 18px; font-size: 12px; color: #64748b;">
+      Bu talebi siz oluşturmadıysanız bu e-postayı güvenle görmezden gelebilirsiniz.
+    </p>
+  `
+
+  const html = await wrapEmailLayout(title, bodyHtml)
+  return sendSafeMail(
+    info.email,
+    info.isLegacy
+      ? 'DietBox — Yeni Sistem Şifrenizi Belirleyin'
+      : 'DietBox — Şifre Yenileme Bağlantınız',
+    html
+  )
 }

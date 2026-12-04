@@ -1,6 +1,6 @@
 // src/app/api/account/update-address/route.ts
 import { NextResponse } from 'next/server'
-import { format } from 'date-fns'
+import { format, isSaturday, parseISO } from 'date-fns'
 import { createAdminClient } from '@/lib/supabase/server'
 import { getAddressChangeEligibility, getIstanbulNow } from '@/lib/calendar-engine'
 
@@ -14,7 +14,7 @@ export async function POST(request: Request) {
       neighborhoodName,
       fullAddress,
       courierNote,
-      changeMode = 'permanent', // 'permanent' | 'single_day'
+      changeMode = 'permanent', // 'permanent' | 'single_day' | 'weekends_only'
       targetDate,
     } = body
 
@@ -61,7 +61,55 @@ export async function POST(request: Request) {
     const courierUpdate =
       courierNote !== undefined ? { courier_note: String(courierNote).trim() || null } : {}
 
-    // 1 GÜNLÜK GEÇİCİ ADRES DEĞİŞİKLİĞİ
+    const formattedTempAddress = `${String(districtName).trim()} / ${String(
+      neighborhoodName
+    ).trim()} — ${String(fullAddress).trim()}`
+
+    // 1) SADECE HAFTA SONLARI (TÜM GELECEK CUMARTESİ TESLİMATLARI)
+    if (changeMode === 'weekends_only') {
+      const eligibleSaturdays = upcomingDeliveries.filter(
+        (d: any) =>
+          isSaturday(parseISO(d.delivery_date)) &&
+          getAddressChangeEligibility(d.delivery_date).canChange
+      )
+
+      if (eligibleSaturdays.length === 0) {
+        return NextResponse.json(
+          {
+            error:
+              'Bu siparişte adres değişikliği süresine uygun gelecek Cumartesi teslimatı bulunmuyor.',
+          },
+          { status: 400 }
+        )
+      }
+
+      const nextTemp = { ...(order.temp_address_changes || {}) }
+      for (const sat of eligibleSaturdays) {
+        nextTemp[sat.delivery_date] = formattedTempAddress
+      }
+
+      const { error: updErr } = await supabase
+        .from('orders')
+        .update({
+          temp_address_changes: nextTemp,
+          changed_fields: nextChanged,
+          ...courierUpdate,
+        })
+        .eq('id', orderId)
+
+      if (updErr) {
+        return NextResponse.json({ error: updErr.message }, { status: 500 })
+      }
+
+      return NextResponse.json({
+        success: true,
+        changeMode: 'weekends_only',
+        updatedCount: eligibleSaturdays.length,
+        nextDeliveryDate: eligibleSaturdays[0].delivery_date,
+      })
+    }
+
+    // 2) 1 GÜNLÜK GEÇİCİ ADRES DEĞİŞİKLİĞİ
     if (changeMode === 'single_day') {
       if (!targetDate) {
         return NextResponse.json(
@@ -82,10 +130,6 @@ export async function POST(request: Request) {
       if (!eligibility.canChange) {
         return NextResponse.json({ error: eligibility.reason }, { status: 400 })
       }
-
-      const formattedTempAddress = `${String(districtName).trim()} / ${String(
-        neighborhoodName
-      ).trim()} — ${String(fullAddress).trim()}`
 
       const nextTemp = {
         ...(order.temp_address_changes || {}),
@@ -112,7 +156,7 @@ export async function POST(request: Request) {
       })
     }
 
-    // KALICI ADRES DEĞİŞİKLİĞİ (KALAN TÜM GÜNLER)
+    // 3) KALICI ADRES DEĞİŞİKLİĞİ (KALAN TÜM GÜNLER)
     const nextDeliveryDate = upcomingDeliveries[0].delivery_date
     const eligibility = getAddressChangeEligibility(nextDeliveryDate)
 

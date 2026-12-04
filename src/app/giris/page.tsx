@@ -20,6 +20,7 @@ import {
   EyeOff,
   KeyRound,
   ArrowLeft,
+  Sparkles,
 } from 'lucide-react'
 
 type AuthMode = 'login' | 'register' | 'forgot' | 'reset'
@@ -27,7 +28,7 @@ type AuthMode = 'login' | 'register' | 'forgot' | 'reset'
 function translateAuthError(message?: string): string {
   const msg = String(message || '').toLowerCase()
   if (msg.includes('email not confirmed')) {
-    return 'E-posta adresiniz henüz onaylanmamış. Lütfen gelen kutunuzdaki (veya spam klasöründeki) onay bağlantısına tıklayın.'
+    return 'E-posta adresiniz henüz onaylanmamış. Lütfen gelen kutunuzdaki onay bağlantısına tıklayın.'
   }
   if (msg.includes('invalid login credentials')) {
     return 'E-posta adresi veya şifre hatalı. Şifrenizi hatırlamıyorsanız "Şifremi Unuttum" seçeneğini kullanabilirsiniz.'
@@ -37,6 +38,9 @@ function translateAuthError(message?: string): string {
   }
   if (msg.includes('password should be at least')) {
     return 'Şifreniz en az 6 karakter uzunluğunda olmalıdır.'
+  }
+  if (msg.includes('otp_expired') || msg.includes('expired') || msg.includes('invalid')) {
+    return 'Şifre yenileme bağlantısının süresi dolmuş veya daha önce kullanılmış. Lütfen "Şifremi Unuttum" üzerinden yeni bir bağlantı isteyin.'
   }
   if (msg.includes('rate limit') || msg.includes('too many requests')) {
     return 'Çok fazla deneme yapıldı. Lütfen birkaç dakika bekleyip tekrar deneyin.'
@@ -52,12 +56,14 @@ function CustomerAuthContent() {
   const searchParams = useSearchParams()
   const redirectTarget = searchParams.get('redirect') || '/hesabim'
   const urlMode = searchParams.get('mode')
+  const tokenHash = searchParams.get('token_hash')
+
   const initialMode: AuthMode =
     urlMode === 'register'
       ? 'register'
       : urlMode === 'forgot'
       ? 'forgot'
-      : urlMode === 'reset'
+      : urlMode === 'reset' || tokenHash
       ? 'reset'
       : 'login'
 
@@ -76,6 +82,10 @@ function CustomerAuthContent() {
   const [loading, setLoading] = useState(false)
   const [successMsg, setSuccessMsg] = useState('')
   const [errorMsg, setErrorMsg] = useState('')
+  const [legacyPrompt, setLegacyPrompt] = useState<{ active: boolean; firstName: string }>({
+    active: false,
+    firstName: '',
+  })
 
   useEffect(() => {
     setMode(initialMode)
@@ -84,14 +94,13 @@ function CustomerAuthContent() {
   useEffect(() => {
     const supabase = createClient()
 
-    // Şifre sıfırlama mailinden gelindiyse reset modunu aç
     const {
       data: { subscription },
     } = supabase.auth.onAuthStateChange((event) => {
       if (event === 'PASSWORD_RECOVERY') {
         setMode('reset')
         setErrorMsg('')
-        setSuccessMsg('Şifre sıfırlama bağlantınız doğrulandı. Lütfen yeni şifrenizi belirleyin.')
+        setLegacyPrompt({ active: false, firstName: '' })
       }
     })
 
@@ -118,8 +127,39 @@ function CustomerAuthContent() {
     setMode(next)
     setErrorMsg('')
     setSuccessMsg('')
+    setLegacyPrompt({ active: false, firstName: '' })
     setShowPassword(false)
     setShowConfirmPassword(false)
+  }
+
+  const requestCustomResetEmail = async (targetEmail: string, isLegacy: boolean) => {
+    const res = await fetch('/api/auth/request-reset', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: targetEmail, isLegacy }),
+    })
+    const data = await res.json()
+    if (!res.ok) {
+      throw new Error(data.error || 'Şifre yenileme e-postası gönderilemedi.')
+    }
+  }
+
+  const handleSendLegacyResetLink = async () => {
+    const cleanEmail = email.trim().toLowerCase()
+    if (!cleanEmail) return
+    setLoading(true)
+    setErrorMsg('')
+    try {
+      await requestCustomResetEmail(cleanEmail, true)
+      setLegacyPrompt({ active: false, firstName: '' })
+      setSuccessMsg(
+        'Yeni şifre belirleme bağlantınız e-posta adresinize gönderildi. Gelen kutunuzdaki (veya spam klasöründeki) bağlantıya tıklayarak şifrenizi belirleyebilirsiniz.'
+      )
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Bağlantı gönderilemedi.')
+    } finally {
+      setLoading(false)
+    }
   }
 
   const handleAuth = async (e: React.FormEvent) => {
@@ -127,6 +167,7 @@ function CustomerAuthContent() {
     setLoading(true)
     setErrorMsg('')
     setSuccessMsg('')
+    setLegacyPrompt({ active: false, firstName: '' })
 
     const supabase = createClient()
     const cleanEmail = email.trim().toLowerCase()
@@ -160,6 +201,7 @@ function CustomerAuthContent() {
               full_name: fullName.trim(),
               email: cleanEmail,
               phone: phone.trim(),
+              needs_password_reset: false,
             },
             { onConflict: 'id' }
           )
@@ -179,7 +221,6 @@ function CustomerAuthContent() {
           // Mail hatası üyelik akışını engellemesin
         }
 
-        // Kayıt sonrası oturum otomatik açıldıysa bile kullanıcı şifresini teyit ederek giriş yapsın
         if (data?.session) {
           await supabase.auth.signOut()
         }
@@ -202,6 +243,25 @@ function CustomerAuthContent() {
         })
 
         if (error) {
+          try {
+            const legacyRes = await fetch('/api/auth/check-legacy', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ email: cleanEmail }),
+            })
+            const legacyData = await legacyRes.json()
+            if (legacyData?.isLegacy) {
+              setLegacyPrompt({
+                active: true,
+                firstName: legacyData.firstName || '',
+              })
+              setLoading(false)
+              return
+            }
+          } catch {
+            // Kontrol başarısızsa standart hata mesajına düş
+          }
+
           setErrorMsg(translateAuthError(error.message))
           setLoading(false)
           return
@@ -218,19 +278,9 @@ function CustomerAuthContent() {
           return
         }
 
-        const redirectTo = `${window.location.origin}/giris?mode=reset`
-        const { error } = await supabase.auth.resetPasswordForEmail(cleanEmail, {
-          redirectTo,
-        })
-
-        if (error) {
-          setErrorMsg(translateAuthError(error.message))
-          setLoading(false)
-          return
-        }
-
+        await requestCustomResetEmail(cleanEmail, false)
         setSuccessMsg(
-          'Şifre yenileme bağlantısı e-posta adresinize gönderildi. Lütfen gelen kutunuzu (ve spam klasörünü) kontrol edin.'
+          'Şifre yenileme bağlantınız DietBox e-postası olarak gönderildi. Lütfen gelen kutunuzu (veya spam klasörünü) kontrol edin.'
         )
         setLoading(false)
         return
@@ -248,22 +298,39 @@ function CustomerAuthContent() {
           return
         }
 
-        const { error } = await supabase.auth.updateUser({ password })
-        if (error) {
-          setErrorMsg(translateAuthError(error.message))
+        // Token linkten geldiyse tam bu anda doğrula (mail tarayıcılarının önceden tüketmesini engeller)
+        if (tokenHash) {
+          const { error: verifyErr } = await supabase.auth.verifyOtp({
+            token_hash: tokenHash,
+            type: 'recovery',
+          })
+          if (verifyErr) {
+            setErrorMsg(translateAuthError(verifyErr.message))
+            setLoading(false)
+            return
+          }
+        }
+
+        const { data: updData, error: updErr } = await supabase.auth.updateUser({ password })
+        if (updErr) {
+          setErrorMsg(translateAuthError(updErr.message))
           setLoading(false)
           return
         }
 
-        await supabase.auth.signOut()
-        setPassword('')
-        setConfirmPassword('')
-        setMode('login')
-        setSuccessMsg('Şifreniz başarıyla güncellendi! Yeni şifrenizle giriş yapabilirsiniz.')
-        setLoading(false)
+        if (updData?.user?.id) {
+          await supabase
+            .from('profiles')
+            .update({ needs_password_reset: false })
+            .eq('id', updData.user.id)
+        }
+
+        // Şifre güncellendi, kullanıcı zaten oturum açmış durumda -> doğrudan hesabına yönlendir
+        router.replace('/hesabim')
+        return
       }
-    } catch {
-      setErrorMsg('Sunucu bağlantı hatası oluştu. Lütfen tekrar deneyin.')
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Sunucu bağlantı hatası oluştu. Lütfen tekrar deneyin.')
       setLoading(false)
     }
   }
@@ -274,7 +341,6 @@ function CustomerAuthContent() {
 
       <main className="max-w-md w-full mx-auto px-4 py-12 sm:py-16">
         <div className="bg-white rounded-[2rem] p-7 sm:p-9 border border-slate-200/90 shadow-[0_24px_60px_rgba(13,31,24,0.08)] space-y-6">
-          {/* Üst Başlık */}
           <div className="text-center space-y-1.5">
             <span className="inline-flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wider text-[#3b8265] bg-[#51a885]/12 px-3 py-1 rounded-full">
               {mode === 'forgot' || mode === 'reset' ? (
@@ -294,7 +360,7 @@ function CustomerAuthContent() {
                 ? 'Yeni Üyelik Oluşturun'
                 : mode === 'forgot'
                 ? 'Şifremi Unuttum'
-                : 'Yeni Şifre Belirleyin'}
+                : 'Yeni Şifrenizi Belirleyin'}
             </h1>
             <p className="text-xs text-slate-500">
               {mode === 'login'
@@ -303,7 +369,7 @@ function CustomerAuthContent() {
                 ? 'Hızlı sipariş, gün dondurma ve adres yönetimi için saniyeler içinde üye olun.'
                 : mode === 'forgot'
                 ? 'Kayıtlı e-posta adresinizi girin, şifre yenileme bağlantısı gönderelim.'
-                : 'Hesabınız için en az 6 karakterli yeni bir şifre belirleyin.'}
+                : 'Hesabınız için en az 6 karakterli yeni şifrenizi girin; kaydedince profiliniz otomatik açılacaktır.'}
             </p>
           </div>
 
@@ -313,7 +379,6 @@ function CustomerAuthContent() {
             </div>
           )}
 
-          {/* Giriş / Kayıt Sekmeleri */}
           {(mode === 'login' || mode === 'register') && (
             <div className="grid grid-cols-2 gap-1.5 bg-slate-100 p-1.5 rounded-2xl">
               <button
@@ -341,7 +406,36 @@ function CustomerAuthContent() {
             </div>
           )}
 
-          {/* Başarı Mesajı */}
+          {/* ESKİ ÜYE NAZİK ŞİFRE YENİLEME KARŞILAMASI */}
+          {legacyPrompt.active && (
+            <div className="bg-amber-50 border border-amber-300 text-amber-950 p-4 rounded-2xl space-y-3">
+              <div className="flex items-start gap-2.5 text-xs leading-relaxed">
+                <Sparkles className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
+                <div>
+                  <strong className="block text-sm font-black text-slate-900 mb-0.5">
+                    {legacyPrompt.firstName
+                      ? `Hoş geldiniz ${legacyPrompt.firstName}!`
+                      : 'Yenilenen DietBox’a Hoş Geldiniz!'}
+                  </strong>
+                  <span>
+                    Hesabınızı ve geçmiş bilgilerinizi yeni sistemimize güvenle aktardık. Güvenlik
+                    standartlarımız gereği tek seferlik yeni bir şifre belirlemeniz gerekiyor.
+                  </span>
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={loading}
+                onClick={handleSendLegacyResetLink}
+                className="w-full bg-[#0d1f18] hover:bg-[#51a885] text-white text-xs font-extrabold py-3 px-4 rounded-xl transition cursor-pointer"
+              >
+                {loading
+                  ? 'Bağlantı Gönderiliyor...'
+                  : 'E-Postama Şifre Belirleme Bağlantısı Gönder'}
+              </button>
+            </div>
+          )}
+
           {successMsg && (
             <div className="bg-emerald-50 border border-emerald-200 text-emerald-950 p-4 rounded-2xl text-xs font-semibold flex items-start gap-2.5">
               <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
@@ -349,7 +443,6 @@ function CustomerAuthContent() {
             </div>
           )}
 
-          {/* Hata Mesajı */}
           {errorMsg && (
             <div className="bg-red-50 border border-red-200 text-red-800 p-4 rounded-2xl text-xs font-semibold flex items-start gap-2.5">
               <AlertCircle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
@@ -444,7 +537,6 @@ function CustomerAuthContent() {
                     type="button"
                     onClick={() => setShowPassword((prev) => !prev)}
                     aria-label={showPassword ? 'Şifreyi Gizle' : 'Şifreyi Göster'}
-                    title={showPassword ? 'Şifreyi Gizle' : 'Şifreyi Göster'}
                     className="absolute right-3 top-3 text-slate-400 hover:text-slate-700 p-0.5 cursor-pointer transition"
                   >
                     {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
@@ -455,7 +547,9 @@ function CustomerAuthContent() {
 
             {mode === 'reset' && (
               <div className="space-y-1">
-                <label className="block text-xs font-bold text-slate-700">Yeni Şifre (Tekrar)</label>
+                <label className="block text-xs font-bold text-slate-700">
+                  Yeni Şifre (Tekrar)
+                </label>
                 <div className="relative">
                   <Lock className="w-4 h-4 text-slate-400 absolute left-3.5 top-3.5" />
                   <input
@@ -498,7 +592,7 @@ function CustomerAuthContent() {
                   ? 'Üyeliğimi Oluştur'
                   : mode === 'forgot'
                   ? 'Şifre Yenileme Bağlantısı Gönder'
-                  : 'Yeni Şifremi Kaydet'}
+                  : 'Şifremi Kaydet & Hesabıma Git'}
               </span>
               <ArrowRight className="w-4 h-4" />
             </button>

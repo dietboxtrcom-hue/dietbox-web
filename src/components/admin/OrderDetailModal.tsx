@@ -50,6 +50,13 @@ export default function OrderDetailModal({
   const [addingNote, setAddingNote] = useState(false)
 
   const invoice = order.invoice_details || {}
+  const invoiceEmail = order.customer_email || invoice.email || '-'
+  const hasDifferentBillingAddress = Boolean(
+    invoice.billingAddressDifferent || String(invoice.billingAddress || '').trim()
+  )
+  const tempAddressEntries = Object.entries(
+    (order.temp_address_changes || {}) as Record<string, string>
+  ).sort(([a], [b]) => a.localeCompare(b))
 
   const fetchNotes = async () => {
     const res = await fetch('/api/admin/operations', {
@@ -224,6 +231,20 @@ export default function OrderDetailModal({
                 Kurye Notu: {order.courier_note}
               </p>
             )}
+            {tempAddressEntries.length > 0 && (
+              <div className="bg-indigo-50 border border-indigo-200 rounded-lg p-2.5 text-indigo-950 space-y-1">
+                <strong className="block text-[11px]">
+                  Hafta Sonu / Özel Gün Adresleri ({tempAddressEntries.length} Gün):
+                </strong>
+                <div className="space-y-0.5 max-h-24 overflow-y-auto text-[11px]">
+                  {tempAddressEntries.map(([dStr, addr]) => (
+                    <p key={dStr}>
+                      <strong>{formatDateTR(dStr)}:</strong> {addr}
+                    </p>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
 
           <div className="bg-white border border-slate-200 rounded-2xl p-4 space-y-2">
@@ -231,6 +252,9 @@ export default function OrderDetailModal({
               <FileText className="w-4 h-4 text-emerald-600" />
               Fatura Bilgileri ({order.invoice_type === 'corporate' ? 'Kurumsal' : 'Bireysel'})
             </h4>
+            <p className="text-slate-700">
+              <strong>E-Posta:</strong> {invoiceEmail}
+            </p>
             {order.invoice_type === 'corporate' ? (
               <div className="space-y-0.5 text-slate-700">
                 <p><strong>Ünvan:</strong> {invoice.companyName || '-'}</p>
@@ -240,11 +264,13 @@ export default function OrderDetailModal({
               <p className="text-slate-700"><strong>T.C. Kimlik No:</strong> {invoice.tcNo || '-'}</p>
             )}
 
-            {invoice.billingAddressDifferent ? (
+            {hasDifferentBillingAddress ? (
               <div className="bg-amber-50 border border-amber-200 rounded-lg p-2.5 text-amber-950">
                 <strong className="block">Farklı Fatura Adresi:</strong>
                 <span>
-                  {invoice.billingCity} / {invoice.billingDistrict} — {invoice.billingAddress}
+                  {[invoice.billingCity, invoice.billingDistrict].filter(Boolean).join(' / ')}
+                  {invoice.billingCity || invoice.billingDistrict ? ' — ' : ''}
+                  {invoice.billingAddress || '-'}
                 </span>
               </div>
             ) : (

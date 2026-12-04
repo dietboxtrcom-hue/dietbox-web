@@ -98,7 +98,7 @@ function buildDeliveryCards(deliveries: any[]): DisplayDeliveryCard[] {
         cardKey: `${del.id}-sun`,
         deliveryId: del.id,
         displayDate: sunStr,
-        eligibilityDate: dateStr, // Pazar paketi Cumartesi sabahı dağıtılır (Cuma 12:00 kuralı)
+        eligibilityDate: dateStr,
         packageQuantity: 1,
         status: 'scheduled',
         freezePart: 'sunday',
@@ -193,7 +193,9 @@ export default function CustomerAccountPage() {
   const [freezingKey, setFreezingKey] = useState<string | null>(null)
 
   const [addressModalOrder, setAddressModalOrder] = useState<any | null>(null)
-  const [addrChangeMode, setAddrChangeMode] = useState<'single_day' | 'permanent'>('single_day')
+  const [addrChangeMode, setAddrChangeMode] = useState<
+    'single_day' | 'weekends_only' | 'permanent'
+  >('single_day')
   const [addrTargetDate, setAddrTargetDate] = useState<string>('')
   const [addrDistrictId, setAddrDistrictId] = useState<string>('')
   const [addrNeighborhoodId, setAddrNeighborhoodId] = useState<string>('')
@@ -329,6 +331,11 @@ export default function CustomerAccountPage() {
     if (!addrDistrictId) return []
     return neighborhoods.filter((n) => Number(n.district_id) === Number(addrDistrictId))
   }, [neighborhoods, addrDistrictId])
+
+  const modalEligibleSaturdays = useMemo(() => {
+    const dates: string[] = addressModalOrder?._eligibleDates || []
+    return dates.filter((dStr) => isSaturday(parseISO(dStr)))
+  }, [addressModalOrder])
 
   const totalBalanceDue = useMemo(() => {
     return orders.reduce((sum, o) => sum + Math.max(0, Number(o.balance_due || 0)), 0)
@@ -482,7 +489,7 @@ export default function CustomerAccountPage() {
   const openAddressModal = (
     order: any,
     eligibleDates: string[],
-    defaultMode: 'single_day' | 'permanent' = 'single_day'
+    defaultMode: 'single_day' | 'weekends_only' | 'permanent' = 'single_day'
   ) => {
     if (eligibleDates.length === 0) {
       alert(
@@ -549,7 +556,11 @@ export default function CustomerAccountPage() {
         alert(data.error || 'Adres güncellenemedi.')
         return
       }
-      if (addrChangeMode === 'single_day') {
+      if (addrChangeMode === 'weekends_only') {
+        alert(
+          `Hafta sonu adresiniz kaydedildi! Bu siparişteki gelecek ${data.updatedCount} Cumartesi teslimatı yeni adresinize gönderilecek, hafta içi teslimatlarınız mevcut adresinizden devam edecektir.`
+        )
+      } else if (addrChangeMode === 'single_day') {
         alert(
           `${formatDateTR(
             data.nextDeliveryDate
@@ -1093,7 +1104,8 @@ export default function CustomerAccountPage() {
                 <Clock className="w-4 h-4 text-blue-600 shrink-0 mt-0.5" />
                 <span>
                   <strong>Gün Dondurma Kuralı:</strong> Normal günler için{' '}
-                  <strong>1 gün önce saat 12:00</strong>, Cumartesi ve Pazar paketleri için{' '}
+                  <strong>1 gün önce saat 12:00</strong>, Pazartesi için{' '}
+                  <strong>Cumartesi saat 12:00</strong>, Cumartesi ve Pazar paketleri için{' '}
                   <strong>Cuma saat 12:00&apos;ye kadar</strong> ayrı ayrı dondurabilirsiniz.
                 </span>
               </div>
@@ -1101,9 +1113,8 @@ export default function CustomerAccountPage() {
               <div className="bg-amber-50/80 border border-amber-200 rounded-2xl px-4 py-3 text-xs text-amber-950 flex items-start gap-2.5">
                 <MapPin className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
                 <span>
-                  <strong>Adres Değişikliği (1 Günlük veya Kalıcı):</strong> Normal günler için{' '}
-                  <strong>1 gün önce 14:00</strong>, Pazar teslimatı için{' '}
-                  <strong>Cuma 14:00</strong>, Pazartesi teslimatı için{' '}
+                  <strong>Adres Değişikliği (1 Günlük, Hafta Sonu veya Kalıcı):</strong> Normal
+                  günler için <strong>1 gün önce 14:00</strong>, Pazartesi teslimatı için{' '}
                   <strong>Cumartesi 12:00</strong>&apos;ye kadar değiştirebilirsiniz.
                 </span>
               </div>
@@ -1228,7 +1239,21 @@ export default function CustomerAccountPage() {
                               }`}
                             >
                               <MapPin className="w-3.5 h-3.5" />
-                              1 Günlük Adres Değiştir
+                              1 Günlük Adres
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                openAddressModal(order, eligibleAddressDates, 'weekends_only')
+                              }
+                              className={`text-xs font-bold px-3.5 py-2 rounded-xl inline-flex items-center gap-1.5 cursor-pointer transition ${
+                                eligibleAddressDates.length > 0
+                                  ? 'bg-emerald-50 hover:bg-emerald-100 text-emerald-900 border border-emerald-300'
+                                  : 'bg-slate-100 text-slate-500 border border-slate-200'
+                              }`}
+                            >
+                              <MapPin className="w-3.5 h-3.5" />
+                              Hafta Sonu Adresi
                             </button>
                             <button
                               type="button"
@@ -1242,7 +1267,7 @@ export default function CustomerAccountPage() {
                               }`}
                             >
                               <Edit3 className="w-3.5 h-3.5" />
-                              Kalıcı Adres Değiştir
+                              Kalıcı Değiştir
                             </button>
                           </div>
                         )}
@@ -1304,7 +1329,7 @@ export default function CustomerAccountPage() {
                                   title={dayTempAddress}
                                   className="mt-1 block bg-indigo-600 text-white text-[9px] font-bold px-1.5 py-0.5 rounded line-clamp-2"
                                 >
-                                  1 Günlük Adres: {dayTempAddress}
+                                  Özel Adres: {dayTempAddress}
                                 </span>
                               )}
                             </div>
@@ -1380,17 +1405,28 @@ export default function CustomerAccountPage() {
               </button>
             </div>
 
-            <div className="grid grid-cols-2 gap-2 bg-slate-100 p-1 rounded-2xl">
+            <div className="grid grid-cols-3 gap-1.5 bg-slate-100 p-1 rounded-2xl">
               <button
                 type="button"
                 onClick={() => setAddrChangeMode('single_day')}
-                className={`py-2.5 px-3 rounded-xl text-xs font-extrabold transition cursor-pointer ${
+                className={`py-2.5 px-2 rounded-xl text-[11px] font-extrabold transition cursor-pointer ${
                   addrChangeMode === 'single_day'
                     ? 'bg-indigo-600 text-white shadow-xs'
                     : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
-                Sadece 1 Gün (Tarih Seç)
+                Sadece 1 Gün
+              </button>
+              <button
+                type="button"
+                onClick={() => setAddrChangeMode('weekends_only')}
+                className={`py-2.5 px-2 rounded-xl text-[11px] font-extrabold transition cursor-pointer ${
+                  addrChangeMode === 'weekends_only'
+                    ? 'bg-[#51a885] text-white shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                Hafta Sonları (Cmt)
               </button>
               <button
                 type="button"
@@ -1398,13 +1434,13 @@ export default function CustomerAccountPage() {
                   setAddrChangeMode('permanent')
                   if (!addrFullText) setAddrFullText(addressModalOrder.full_address || '')
                 }}
-                className={`py-2.5 px-3 rounded-xl text-xs font-extrabold transition cursor-pointer ${
+                className={`py-2.5 px-2 rounded-xl text-[11px] font-extrabold transition cursor-pointer ${
                   addrChangeMode === 'permanent'
                     ? 'bg-[#0d1f18] text-white shadow-xs'
                     : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
-                Kalan Tüm Günler (Kalıcı)
+                Kalıcı (Tümü)
               </button>
             </div>
 
@@ -1421,13 +1457,35 @@ export default function CustomerAccountPage() {
                 >
                   {(addressModalOrder._eligibleDates || []).map((dStr: string) => (
                     <option key={dStr} value={dStr}>
-                      {formatDateTR(dStr)}
+                      {formatDateTR(dStr)} ({formatDayShortTR(dStr)})
                     </option>
                   ))}
                 </select>
                 <p className="text-[11px] text-indigo-800">
                   Sadece saat kuralı açık olan gelecek teslimat günleriniz listelenir.
                 </p>
+              </div>
+            )}
+
+            {addrChangeMode === 'weekends_only' && (
+              <div className="bg-emerald-50/80 border border-emerald-200 rounded-xl p-3 space-y-1 text-xs text-emerald-950">
+                <p className="font-bold">
+                  Hafta İçi Mevcut Adresiniz, Hafta Sonu Yeni Adresiniz!
+                </p>
+                {modalEligibleSaturdays.length > 0 ? (
+                  <p className="text-[11px] leading-relaxed">
+                    Gireceğiniz adres bu siparişteki gelecek{' '}
+                    <strong>{modalEligibleSaturdays.length} Cumartesi teslimatına</strong> (Cmt +
+                    Pazar paketleri dahil) otomatik uygulanacaktır:{' '}
+                    <span className="font-semibold">
+                      {modalEligibleSaturdays.map((d) => formatDateTR(d)).join(', ')}
+                    </span>
+                  </p>
+                ) : (
+                  <p className="text-[11px] text-amber-800 font-semibold">
+                    Bu siparişte saat kuralına uygun gelecek Cumartesi teslimatı bulunmuyor.
+                  </p>
+                )}
               </div>
             )}
 
@@ -1477,7 +1535,9 @@ export default function CustomerAccountPage() {
 
             <div>
               <label className="block text-xs font-bold text-slate-700 mb-1">
-                {addrChangeMode === 'single_day'
+                {addrChangeMode === 'weekends_only'
+                  ? 'Hafta Sonları (Cumartesi) İçin Açık Adres *'
+                  : addrChangeMode === 'single_day'
                   ? 'O Gün İçin Açık Adres *'
                   : 'Yeni Kalıcı Açık Adres *'}
               </label>
@@ -1514,12 +1574,17 @@ export default function CustomerAccountPage() {
               </button>
               <button
                 type="submit"
-                disabled={savingAddress}
+                disabled={
+                  savingAddress ||
+                  (addrChangeMode === 'weekends_only' && modalEligibleSaturdays.length === 0)
+                }
                 className="bg-[#51a885] hover:bg-[#3f8d6d] disabled:opacity-50 text-white font-bold px-5 py-2.5 rounded-xl text-xs inline-flex items-center gap-1.5 cursor-pointer transition"
               >
                 <Save className="w-4 h-4" />
                 {savingAddress
                   ? 'Güncelleniyor...'
+                  : addrChangeMode === 'weekends_only'
+                  ? 'Hafta Sonu Adresini Kaydet'
                   : addrChangeMode === 'single_day'
                   ? '1 Günlük Adresi Kaydet'
                   : 'Kalıcı Adresi Kaydet'}

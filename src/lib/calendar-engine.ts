@@ -142,8 +142,9 @@ export function getDeliveryCountdownInfo(
 }
 
 /**
- * Paket Dondurma Zaman Kuralı:
- * - Normal günler (Pazartesi - Cumartesi): 1 gün önce saat 12:00'ye (İstanbul saati) kadar.
+ * Paket Dondurma Zaman Kuralı (İstanbul saati):
+ * - Normal günler (Salı - Cumartesi): 1 gün önce saat 12:00'ye kadar.
+ * - Pazartesi teslimatı: Cumartesi saat 12:00'ye kadar.
  * - Pazar paketi (Cumartesi sabahı dağıtıldığı için): Cuma saat 12:00'ye kadar.
  */
 export function getFreezeEligibility(
@@ -156,10 +157,11 @@ export function getFreezeEligibility(
 } {
   const { istanbulDayStart, hour } = getIstanbulNow(now)
   const rawTarget = startOfDay(parseISO(deliveryDateStr))
-  // Pazar paketi Cumartesi sabahı teslim edildiği için efektif sevkiyat günü Cumartesi'dir
-  const effectiveDeliveryDay = isSunday(rawTarget) ? subDays(rawTarget, 1) : rawTarget
-  const deadlineDay = subDays(effectiveDeliveryDay, 1)
-  const deadlineText = `${format(deadlineDay, 'dd.MM.yyyy')} saat 12:00`
+  const dow = getDay(rawTarget) // 0=Pazar, 1=Pazartesi ... 6=Cumartesi
+
+  const effectiveDeliveryDay = dow === 0 ? subDays(rawTarget, 1) : rawTarget
+  const deadlineDay = dow === 1 ? subDays(rawTarget, 2) : subDays(effectiveDeliveryDay, 1)
+  const deadlineText = `${format(deadlineDay, 'dd.MM.yyyy EEEE', { locale: tr })} saat 12:00`
 
   if (effectiveDeliveryDay <= istanbulDayStart) {
     return {
@@ -190,7 +192,6 @@ export function getFreezeEligibility(
 /**
  * Adres Değişikliği Zaman Kuralı (İstanbul saati):
  * - Normal günler (Salı - Cumartesi): 1 gün önce en geç saat 14:00
- * - Pazar teslimatı: En geç Cuma saat 14:00
  * - Pazartesi teslimatı: En geç Cumartesi saat 12:00
  */
 export function getAddressChangeEligibility(
