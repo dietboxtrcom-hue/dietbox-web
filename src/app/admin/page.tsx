@@ -3,7 +3,8 @@
 
 import { useEffect, useState, useMemo } from 'react'
 import Link from 'next/link'
-import { format, differenceInCalendarDays, parseISO } from 'date-fns'
+import { addDays, format, differenceInCalendarDays, isSaturday, parseISO } from 'date-fns'
+import { tr } from 'date-fns/locale'
 import { getFreezeEligibility, getIstanbulNow } from '@/lib/calendar-engine'
 import { createClient } from '@/lib/supabase/client'
 import { formatTRY } from '@/lib/pricing-engine'
@@ -103,6 +104,107 @@ function formatDateTR(dateStr?: string | null): string {
   } catch {
     return String(dateStr)
   }
+}
+
+function formatDayShortTR(dateStr?: string | null): string {
+  if (!dateStr) return ''
+  try {
+    return format(parseISO(String(dateStr).slice(0, 10)), 'EEE', { locale: tr })
+  } catch {
+    return ''
+  }
+}
+
+interface AdminDeliveryCard {
+  cardKey: string
+  deliveryId: string
+  displayDate: string
+  eligibilityDate: string
+  packageQuantity: number
+  status: string
+  freezePart: 'full' | 'saturday' | 'sunday'
+  subtitle: string
+}
+
+function buildAdminDeliveryCards(deliveries: any[]): AdminDeliveryCard[] {
+  const sorted = [...(deliveries || [])].sort((a, b) =>
+    String(a.delivery_date || '').localeCompare(String(b.delivery_date || ''))
+  )
+
+  const cards: AdminDeliveryCard[] = []
+
+  for (const del of sorted) {
+    const dateStr = del.delivery_date
+    const isSat = isSaturday(parseISO(dateStr))
+    const qty = Number(del.package_quantity || 1)
+    const noteUpper = String(del.delivery_note || '').toLocaleUpperCase('tr-TR')
+    const isSundayOnlyLeft =
+      isSat && del.status === 'scheduled' && qty === 1 && noteUpper.includes('PAZAR MENÜSÜ')
+
+    if (isSat && del.status === 'scheduled' && qty === 2) {
+      const sunStr = format(addDays(parseISO(dateStr), 1), 'yyyy-MM-dd')
+      cards.push({
+        cardKey: `${del.id}-sat`,
+        deliveryId: del.id,
+        displayDate: dateStr,
+        eligibilityDate: dateStr,
+        packageQuantity: 1,
+        status: 'scheduled',
+        freezePart: 'saturday',
+        subtitle: '1 Paket • Cmt Menüsü',
+      })
+      cards.push({
+        cardKey: `${del.id}-sun`,
+        deliveryId: del.id,
+        displayDate: sunStr,
+        eligibilityDate: dateStr,
+        packageQuantity: 1,
+        status: 'scheduled',
+        freezePart: 'sunday',
+        subtitle: '1 Paket • Pazar Menüsü (Cmt Teslim)',
+      })
+    } else if (isSundayOnlyLeft) {
+      const sunStr = format(addDays(parseISO(dateStr), 1), 'yyyy-MM-dd')
+      cards.push({
+        cardKey: `${del.id}-sat-frozen`,
+        deliveryId: del.id,
+        displayDate: dateStr,
+        eligibilityDate: dateStr,
+        packageQuantity: 1,
+        status: 'frozen',
+        freezePart: 'saturday',
+        subtitle: 'Cmt Menüsü Donduruldu',
+      })
+      cards.push({
+        cardKey: `${del.id}-sun-active`,
+        deliveryId: del.id,
+        displayDate: sunStr,
+        eligibilityDate: dateStr,
+        packageQuantity: 1,
+        status: 'scheduled',
+        freezePart: 'sunday',
+        subtitle: '1 Paket • Pazar Menüsü (Cmt Teslim)',
+      })
+    } else {
+      cards.push({
+        cardKey: del.id,
+        deliveryId: del.id,
+        displayDate: dateStr,
+        eligibilityDate: dateStr,
+        packageQuantity: qty,
+        status: del.status,
+        freezePart: 'full',
+        subtitle:
+          del.status === 'pending_payment'
+            ? `${qty} Paket • Havale Bekliyor`
+            : del.status === 'frozen'
+            ? del.delivery_note || 'Donduruldu'
+            : `${qty} Paket • ${del.status}`,
+      })
+    }
+  }
+
+  return cards.sort((a, b) => a.displayDate.localeCompare(b.displayDate))
 }
 
 export default function AdminDashboardPage() {
@@ -1477,46 +1579,68 @@ export default function AdminDashboardPage() {
 
                       {isExpanded && (
                         <div className="pt-3 border-t border-slate-100 grid grid-cols-2 sm:grid-cols-4 md:grid-cols-7 gap-2">
-                          {orderDeliveries.map((del) => {
-                            const freezeCheck = getFreezeEligibility(del.delivery_date)
-                            const isPast = del.delivery_date <= todayIstanbulStr
+                          {buildAdminDeliveryCards(orderDeliveries).map((card) => {
+                            const freezeCheck = getFreezeEligibility(card.eligibilityDate)
+                            const isPast = card.eligibilityDate <= todayIstanbulStr
 
                             return (
                               <div
-                                key={del.id}
+                                key={card.cardKey}
                                 className={`p-2.5 rounded-xl border text-xs flex flex-col justify-between ${
-                                  del.status === 'pending_payment'
+                                  card.status === 'pending_payment'
                                     ? 'bg-amber-50 border-amber-200 text-amber-900'
-                                    : del.status === 'frozen'
+                                    : card.status === 'frozen'
                                     ? 'bg-blue-50 border-blue-200 text-blue-800'
-                                    : del.status === 'delivered'
+                                    : card.status === 'delivered'
                                     ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
                                     : isPast
                                     ? 'bg-slate-100 border-slate-200 text-slate-400'
+                                    : card.freezePart === 'sunday'
+                                    ? 'bg-emerald-50/40 border-emerald-200'
                                     : 'bg-white border-slate-200'
                                 }`}
                               >
                                 <div>
-                                  <span className="font-bold block">
-                                    {formatDateTR(del.delivery_date)}
-                                  </span>
-                                  <span className="text-[11px] opacity-80">
-                                    {del.package_quantity} Paket •{' '}
-                                    {del.status === 'pending_payment'
-                                      ? 'Havale Bekliyor'
-                                      : del.status}
+                                  <div className="flex items-center justify-between gap-1">
+                                    <span className="font-bold block">
+                                      {formatDateTR(card.displayDate)}
+                                    </span>
+                                    <span className="text-[10px] font-extrabold uppercase text-slate-400">
+                                      {formatDayShortTR(card.displayDate)}
+                                    </span>
+                                  </div>
+                                  <span className="text-[11px] opacity-80 block mt-0.5 leading-snug">
+                                    {card.subtitle}
                                   </span>
                                 </div>
 
-                                {del.status === 'scheduled' && freezeCheck.canFreeze && (
+                                {card.status === 'scheduled' && freezeCheck.canFreeze && (
                                   <button
                                     onClick={async () => {
+                                      const label =
+                                        card.freezePart === 'sunday'
+                                          ? `${formatDateTR(card.displayDate)} Pazar menüsünü`
+                                          : card.freezePart === 'saturday'
+                                          ? `${formatDateTR(card.displayDate)} Cumartesi menüsünü`
+                                          : `${formatDateTR(card.displayDate)} teslimatını`
+
+                                      if (
+                                        !confirm(
+                                          `${order.customer_name} için ${label} dondurup paket sonuna +1 gün eklemek istiyor musunuz?`
+                                        )
+                                      )
+                                        return
+
                                       const res = await fetch('/api/admin', {
                                         method: 'POST',
                                         headers: { 'Content-Type': 'application/json' },
                                         body: JSON.stringify({
                                           action: 'freeze_delivery_day',
-                                          payload: { deliveryId: del.id, orderId: order.id },
+                                          payload: {
+                                            deliveryId: card.deliveryId,
+                                            orderId: order.id,
+                                            freezePart: card.freezePart,
+                                          },
                                         }),
                                       })
                                       const data = await res.json()
@@ -1525,11 +1649,15 @@ export default function AdminDashboardPage() {
                                     }}
                                     className="mt-2 w-full bg-blue-600 hover:bg-blue-700 text-white text-[11px] font-bold py-1 rounded cursor-pointer"
                                   >
-                                    Dondur
+                                    {card.freezePart === 'sunday'
+                                      ? 'Pazarı Dondur'
+                                      : card.freezePart === 'saturday'
+                                      ? 'Cmt Dondur'
+                                      : 'Dondur'}
                                   </button>
                                 )}
 
-                                {del.status === 'scheduled' && !freezeCheck.canFreeze && (
+                                {card.status === 'scheduled' && !freezeCheck.canFreeze && (
                                   <span
                                     title={freezeCheck.reason}
                                     className="mt-2 block text-center bg-slate-200/80 text-slate-600 text-[10px] font-bold py-1 px-1.5 rounded"
