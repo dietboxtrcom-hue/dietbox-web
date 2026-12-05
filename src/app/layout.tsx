@@ -8,6 +8,7 @@ import SitePopup, { SitePopupConfig } from '@/components/SitePopup'
 import { createAdminClient } from '@/lib/supabase/server'
 import TrackingScripts, { TrackingConfig } from '@/components/TrackingScripts'
 import { Analytics } from '@vercel/analytics/next'
+import { SpeedInsights } from "@vercel/speed-insights/next"
 
 const geistSans = Geist({
   variable: '--font-geist-sans',
@@ -70,6 +71,7 @@ export default async function RootLayout({
         <SitePopup config={popupConfig} />
         {children}
         <Analytics />
+        <SpeedInsights />
       </body>
     </html>
   )
