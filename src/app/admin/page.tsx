@@ -9,6 +9,7 @@ import { getFreezeEligibility, getIstanbulNow } from '@/lib/calendar-engine'
 import { createClient } from '@/lib/supabase/client'
 import { formatTRY } from '@/lib/pricing-engine'
 import { exportStyledDispatchExcel } from '@/lib/dispatch-excel'
+import { printDispatchLabels80x80 } from '@/lib/dispatch-labels'
 import RichTextEditor from '@/components/RichTextEditor'
 import SuppliersManager from '@/components/admin/SuppliersManager'
 import TrackingManager from '@/components/admin/TrackingManager'
@@ -19,7 +20,6 @@ import OrderDetailModal from '@/components/admin/OrderDetailModal'
 import PopupManager from '@/components/admin/PopupManager'
 import AddonsManager from '@/components/admin/AddonsManager'
 import NewsletterSubscribers from '@/components/admin/NewsletterSubscribers'
-import { printDispatchLabels80x80 } from '@/lib/dispatch-labels'
 import {
   LayoutDashboard,
   Truck,
@@ -34,7 +34,6 @@ import {
   Printer,
   Snowflake,
   BellRing,
-  Tag,
   Plus,
   Save,
   Trash2,
@@ -62,6 +61,9 @@ import {
   ClipboardList,
   Megaphone,
   PlusCircle,
+  Tag,
+  ChevronLeft,
+  ChevronRight,
 } from 'lucide-react'
 
 type AdminSection =
@@ -115,6 +117,29 @@ function formatDayShortTR(dateStr?: string | null): string {
   } catch {
     return ''
   }
+}
+
+// Supabase 1.000 satır limitini aşmak için parçalı veri çekici
+async function fetchAllRows(
+  supabase: any,
+  table: string,
+  selectStr: string,
+  orderCol?: string,
+  ascending = true
+) {
+  const all: any[] = []
+  const pageSize = 1000
+  let from = 0
+  while (true) {
+    let q = supabase.from(table).select(selectStr).range(from, from + pageSize - 1)
+    if (orderCol) q = q.order(orderCol, { ascending })
+    const { data, error } = await q
+    if (error || !data || data.length === 0) break
+    all.push(...data)
+    if (data.length < pageSize) break
+    from += pageSize
+  }
+  return all
 }
 
 interface AdminDeliveryCard {
@@ -273,11 +298,24 @@ export default function AdminDashboardPage() {
   const [selectedCustomer, setSelectedCustomer] = useState<any | null>(null)
   const [logFilter, setLogFilter] = useState('')
 
-  // Siparişler Arama ve Sıralama State'leri
+  // Siparişler Arama, Filtre, Sıralama & Sayfalama
   const [orderSearch, setOrderSearch] = useState('')
+  const [orderStatusFilter, setOrderStatusFilter] = useState<
+    'all' | 'active' | 'pending_payment' | 'completed' | 'cancelled'
+  >('all')
   const [orderSort, setOrderSort] = useState<
     'newest' | 'oldest' | 'end_date_asc' | 'start_date_desc'
   >('newest')
+  const [orderPage, setOrderPage] = useState(1)
+  const [orderPageSize, setOrderPageSize] = useState(25)
+
+  // Müşteriler Arama, Sıralama & Sayfalama
+  const [customerSearch, setCustomerSearch] = useState('')
+  const [customerSort, setCustomerSort] = useState<'spent_desc' | 'orders_desc' | 'name_asc'>(
+    'spent_desc'
+  )
+  const [customerPage, setCustomerPage] = useState(1)
+  const [customerPageSize, setCustomerPageSize] = useState(25)
 
   const [selectedCityFilter, setSelectedCityFilter] = useState<number>(1)
   const [selectedDistrictFilter, setSelectedDistrictFilter] = useState<number>(1)
@@ -305,7 +343,6 @@ export default function AdminDashboardPage() {
     is_active: boolean
   }>({ category: 'Sipariş & Teslimat', question: '', answer: '', sort_order: 1, is_active: true })
 
-  // Kurumsal Sayfa Form State
   const [corpForm, setCorpForm] = useState<{
     id?: number
     slug: string
@@ -347,6 +384,15 @@ export default function AdminDashboardPage() {
     }
   }, [])
 
+  // Arama/filtre değişince 1. sayfaya dön
+  useEffect(() => {
+    setOrderPage(1)
+  }, [orderSearch, orderStatusFilter, orderSort, orderPageSize])
+
+  useEffect(() => {
+    setCustomerPage(1)
+  }, [customerSearch, customerSort, customerPageSize])
+
   const fetchAllData = async () => {
     setLoading(true)
     const supabase = createClient()
@@ -357,9 +403,9 @@ export default function AdminDashboardPage() {
       slideRes,
       citRes,
       distRes,
-      neighRes,
-      ordRes,
-      delRes,
+      allNeighborhoods,
+      allOrders,
+      allDeliveries,
       blkRes,
       menuRes,
       corpRes,
@@ -368,7 +414,7 @@ export default function AdminDashboardPage() {
       genSetRes,
       posSetRes,
       ordPrefixRes,
-      profRes,
+      allProfiles,
       logRes,
     ] = await Promise.all([
       supabase.from('packages').select('*').order('sort_order'),
@@ -376,9 +422,9 @@ export default function AdminDashboardPage() {
       supabase.from('sliders').select('*').order('sort_order'),
       supabase.from('cities').select('*').order('id'),
       supabase.from('districts').select('*').order('side').order('name'),
-      supabase.from('neighborhoods').select('*').order('name').limit(2000),
-      supabase.from('orders').select('*').order('created_at', { ascending: false }),
-      supabase.from('order_deliveries').select('*, orders(*)').order('delivery_date'),
+      fetchAllRows(supabase, 'neighborhoods', '*', 'name', true),
+      fetchAllRows(supabase, 'orders', '*', 'start_date', false),
+      fetchAllRows(supabase, 'order_deliveries', '*, orders(*)', 'delivery_date', true),
       supabase.from('calendar_blocks').select('*').order('blocked_date'),
       supabase.from('navigation_menus').select('*').order('sort_order'),
       supabase.from('corporate_pages').select('*').order('sort_order'),
@@ -387,7 +433,7 @@ export default function AdminDashboardPage() {
       supabase.from('system_settings').select('value').eq('key', 'general_settings').single(),
       supabase.from('system_settings').select('value').eq('key', 'pos_config').single(),
       supabase.from('system_settings').select('value').eq('key', 'order_number_config').single(),
-      supabase.from('profiles').select('*').order('created_at', { ascending: false }),
+      fetchAllRows(supabase, 'profiles', '*', 'created_at', false),
       supabase.from('activity_logs').select('*').order('created_at', { ascending: false }).limit(500),
     ])
 
@@ -396,15 +442,15 @@ export default function AdminDashboardPage() {
     setSliders(slideRes.data || [])
     setCities(citRes.data || [])
     setDistricts(distRes.data || [])
-    setNeighborhoods(neighRes.data || [])
-    setOrders(ordRes.data || [])
-    setDeliveries(delRes.data || [])
+    setNeighborhoods(allNeighborhoods || [])
+    setOrders(allOrders || [])
+    setDeliveries(allDeliveries || [])
     setCalendarBlocks(blkRes.data || [])
     setNavMenus(menuRes.data || [])
     setCorporatePages(corpRes.data || [])
     setAdminUsersList(admRes.data || [])
     setContactMessages(msgRes.data || [])
-    setProfiles(profRes.data || [])
+    setProfiles(allProfiles || [])
 
     try {
       const trackRes = await fetch('/api/track', { cache: 'no-store' })
@@ -472,9 +518,20 @@ export default function AdminDashboardPage() {
       })
   }, [deliveries, selectedDate])
 
+  const orderStatusCounts = useMemo(() => {
+    return {
+      all: orders.length,
+      active: orders.filter((o) => o.status === 'active').length,
+      pending_payment: orders.filter((o) => o.status === 'pending_payment').length,
+      completed: orders.filter((o) => o.status === 'completed').length,
+      cancelled: orders.filter((o) => o.status === 'cancelled').length,
+    }
+  }, [orders])
+
   const filteredAndSortedOrders = useMemo(() => {
     const q = orderSearch.trim().toLowerCase()
     const filtered = orders.filter((o) => {
+      if (orderStatusFilter !== 'all' && o.status !== orderStatusFilter) return false
       if (!q) return true
       return (
         (o.order_number || '').toLowerCase().includes(q) ||
@@ -489,9 +546,21 @@ export default function AdminDashboardPage() {
 
     const sorted = [...filtered]
     if (orderSort === 'newest') {
-      sorted.sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')))
+      sorted.sort((a, b) => {
+        const dCmp = String(b.start_date || '').localeCompare(String(a.start_date || ''))
+        if (dCmp !== 0) return dCmp
+        return String(b.order_number || '').localeCompare(String(a.order_number || ''), undefined, {
+          numeric: true,
+        })
+      })
     } else if (orderSort === 'oldest') {
-      sorted.sort((a, b) => String(a.created_at || '').localeCompare(String(b.created_at || '')))
+      sorted.sort((a, b) => {
+        const dCmp = String(a.start_date || '').localeCompare(String(b.start_date || ''))
+        if (dCmp !== 0) return dCmp
+        return String(a.order_number || '').localeCompare(String(b.order_number || ''), undefined, {
+          numeric: true,
+        })
+      })
     } else if (orderSort === 'end_date_asc') {
       sorted.sort((a, b) =>
         String(a.estimated_end_date || '9999-12-31').localeCompare(
@@ -503,7 +572,13 @@ export default function AdminDashboardPage() {
     }
 
     return sorted
-  }, [orders, orderSearch, orderSort])
+  }, [orders, orderSearch, orderStatusFilter, orderSort])
+
+  const totalOrderPages = Math.max(1, Math.ceil(filteredAndSortedOrders.length / orderPageSize))
+  const paginatedOrders = useMemo(() => {
+    const start = (orderPage - 1) * orderPageSize
+    return filteredAndSortedOrders.slice(start, start + orderPageSize)
+  }, [filteredAndSortedOrders, orderPage, orderPageSize])
 
   const stats = useMemo(() => {
     const totalRevenue = orders.reduce((s, o) => s + Number(o.grand_total || 0), 0)
@@ -520,6 +595,7 @@ export default function AdminDashboardPage() {
     const customerMap = new Map<string, any>()
     orders.forEach((o) => {
       const key = (o.customer_email || o.customer_phone || o.customer_name || '').toLowerCase()
+      if (!key) return
       if (!customerMap.has(key)) {
         customerMap.set(key, {
           name: o.customer_name,
@@ -538,6 +614,8 @@ export default function AdminDashboardPage() {
         const existing = customerMap.get(key)
         existing.orderCount += 1
         existing.totalSpent += Number(o.grand_total || 0)
+        if (!existing.district && o.district_name) existing.district = o.district_name
+        if (!existing.neighborhood && o.neighborhood_name) existing.neighborhood = o.neighborhood_name
       }
     })
 
@@ -554,7 +632,7 @@ export default function AdminDashboardPage() {
           address: p.full_address || '-',
           height: p.height_cm || null,
           weight: p.weight_kg || null,
-          notes: p.allergy_notes || null,
+          notes: p.allergies || p.allergy_notes || null,
           orderCount: 0,
           totalSpent: 0,
         })
@@ -569,6 +647,39 @@ export default function AdminDashboardPage() {
       customers: Array.from(customerMap.values()),
     }
   }, [orders, profiles, dailyDispatchList])
+
+  const filteredAndSortedCustomers = useMemo(() => {
+    const q = customerSearch.trim().toLowerCase()
+    const filtered = stats.customers.filter((c) => {
+      if (!q) return true
+      return (
+        (c.name || '').toLowerCase().includes(q) ||
+        (c.phone || '').toLowerCase().includes(q) ||
+        (c.email || '').toLowerCase().includes(q) ||
+        (c.district || '').toLowerCase().includes(q) ||
+        (c.neighborhood || '').toLowerCase().includes(q)
+      )
+    })
+
+    const sorted = [...filtered]
+    if (customerSort === 'spent_desc') {
+      sorted.sort((a, b) => (b.totalSpent || 0) - (a.totalSpent || 0))
+    } else if (customerSort === 'orders_desc') {
+      sorted.sort((a, b) => (b.orderCount || 0) - (a.orderCount || 0))
+    } else {
+      sorted.sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''), 'tr'))
+    }
+    return sorted
+  }, [stats.customers, customerSearch, customerSort])
+
+  const totalCustomerPages = Math.max(
+    1,
+    Math.ceil(filteredAndSortedCustomers.length / customerPageSize)
+  )
+  const paginatedCustomers = useMemo(() => {
+    const start = (customerPage - 1) * customerPageSize
+    return filteredAndSortedCustomers.slice(start, start + customerPageSize)
+  }, [filteredAndSortedCustomers, customerPage, customerPageSize])
 
   const handleExportExcel = () => {
     exportStyledDispatchExcel(dailyDispatchList, selectedDate, deliveries)
@@ -708,7 +819,6 @@ export default function AdminDashboardPage() {
     })
   }
 
-  // Kübra Hanım'ın istediği yeni sol menü sıralaması
   const navItems: { id: AdminSection; label: string; icon: any; badge?: number }[] = [
     { id: 'dashboard', label: 'Gösterge Paneli', icon: LayoutDashboard },
     { id: 'dispatch', label: 'Günlük Sevkiyat & Excel', icon: Truck, badge: dailyDispatchList.length },
@@ -750,7 +860,6 @@ export default function AdminDashboardPage() {
 
   const todayIstanbulStr = format(getIstanbulNow().istanbulDayStart, 'yyyy-MM-dd')
 
-  // GÜVENLİ ADMİN GİRİŞ EKRANI
   if (!adminUser) {
     return (
       <main className="min-h-screen bg-slate-950 flex items-center justify-center p-4">
@@ -826,7 +935,7 @@ export default function AdminDashboardPage() {
         />
       )}
 
-      {/* SOL YAN MENÜ (EKRAN BOYUNDA SABİT - SÜNMEZ) */}
+      {/* SOL YAN MENÜ */}
       <aside
         className={`fixed lg:sticky lg:top-0 lg:h-screen shrink-0 inset-y-0 left-0 z-50 w-72 bg-slate-900 text-slate-200 flex flex-col transition-transform duration-300 print:hidden ${
           sidebarOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'
@@ -941,7 +1050,9 @@ export default function AdminDashboardPage() {
           <div className="flex items-center gap-3 text-xs">
             <span className="hidden sm:inline-flex items-center gap-1.5 bg-emerald-50 text-emerald-800 border border-emerald-200 px-3 py-1.5 rounded-full font-semibold">
               <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
-              {packages.length} Paket • {orders.length} Sipariş • {stats.customers.length} Müşteri • {activityLogs.length} Log
+              {loading
+                ? 'Veriler yükleniyor...'
+                : `${packages.length} Paket • ${orders.length} Sipariş • ${stats.customers.length} Müşteri`}
             </span>
           </div>
         </header>
@@ -999,7 +1110,7 @@ export default function AdminDashboardPage() {
 
               <div className="bg-white rounded-2xl p-6 border border-slate-200 shadow-sm space-y-4">
                 <div className="flex items-center justify-between">
-                  <h3 className="font-extrabold text-slate-900">Aktif Siparişler Özeti</h3>
+                  <h3 className="font-extrabold text-slate-900">Güncel Aktif &amp; Bekleyen Siparişler</h3>
                   <button
                     onClick={() => setActiveSection('orders')}
                     className="text-xs font-bold text-emerald-600 hover:underline cursor-pointer"
@@ -1008,33 +1119,36 @@ export default function AdminDashboardPage() {
                   </button>
                 </div>
                 <div className="divide-y divide-slate-100 text-xs">
-                  {orders.slice(0, 15).map((o) => (
-                    <div key={o.id} className="py-3 flex flex-wrap items-center justify-between gap-2">
-                      <div>
-                        <span className="font-extrabold text-slate-900">
-                          {o.order_number} — {o.customer_name} ({o.customer_phone})
-                        </span>
-                        {o.status === 'pending_payment' && (
-                          <span className="ml-2 bg-amber-100 text-amber-900 border border-amber-300 text-[10px] font-extrabold px-2 py-0.5 rounded-full">
-                            Havale Onayı Bekliyor
+                  {orders
+                    .filter((o) => o.status === 'active' || o.status === 'pending_payment')
+                    .slice(0, 15)
+                    .map((o) => (
+                      <div key={o.id} className="py-3 flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <span className="font-extrabold text-slate-900">
+                            {o.order_number} — {o.customer_name} ({o.customer_phone})
                           </span>
-                        )}
-                        <p className="text-slate-500 mt-0.5">
-                          {o.package_title} ({o.duration_days} Gün) • {o.district_name} /{' '}
-                          {o.neighborhood_name} • Başlangıç: {formatDateTR(o.start_date)}
-                        </p>
+                          {o.status === 'pending_payment' && (
+                            <span className="ml-2 bg-amber-100 text-amber-900 border border-amber-300 text-[10px] font-extrabold px-2 py-0.5 rounded-full">
+                              Havale Onayı Bekliyor
+                            </span>
+                          )}
+                          <p className="text-slate-500 mt-0.5">
+                            {o.package_title} ({o.duration_days} Gün) • {o.district_name} /{' '}
+                            {o.neighborhood_name} • Başlangıç: {formatDateTR(o.start_date)}
+                          </p>
+                        </div>
+                        <span className="font-extrabold text-emerald-700 text-sm">
+                          {formatTRY(o.grand_total)}
+                        </span>
                       </div>
-                      <span className="font-extrabold text-emerald-700 text-sm">
-                        {formatTRY(o.grand_total)}
-                      </span>
-                    </div>
-                  ))}
+                    ))}
                 </div>
               </div>
             </div>
           )}
 
-          {/* 1.5 ÜYE TAKİP PANOSU (KÜBRA HANIM TAKİP LİSTESİ) */}
+          {/* 1.5 ÜYE TAKİP PANOSU */}
           {activeSection === 'member_board' && (
             <MemberTrackingBoard
               orders={orders}
@@ -1054,7 +1168,7 @@ export default function AdminDashboardPage() {
                     Günlük Mutfak ve Kurye Sevkiyat Listesi
                   </h2>
                   <p className="text-xs text-slate-500">
-                    Tarih seçerek o gün çıkacak paketleri görüntüleyebilir ve paket bazlı sıralı, renkli Excel (.xlsx) olarak indirebilirsiniz.
+                    Tarih seçerek o gün çıkacak paketleri görüntüleyebilir, 80x80mm termal etiket yazdırabilir veya renkli Excel (.xlsx) olarak indirebilirsiniz.
                   </p>
                 </div>
 
@@ -1156,7 +1270,7 @@ export default function AdminDashboardPage() {
             </div>
           )}
 
-          {/* 3. ÜRÜNLER VE BAĞIMSIZ PERİYOT FİYATLARI (SIRALAMA + POPÜLER ROZETİ) */}
+          {/* 3. ÜRÜNLER VE BAĞIMSIZ PERİYOT FİYATLARI */}
           {activeSection === 'products' && (
             <div className="space-y-6">
               <div className="bg-white rounded-2xl p-6 border border-slate-200 shadow-sm flex flex-wrap items-center justify-between gap-4">
@@ -1307,7 +1421,7 @@ export default function AdminDashboardPage() {
             </div>
           )}
 
-          {/* 3.5 EK ÜRÜNLER (ADD-ONS) YÖNETİMİ */}
+          {/* 3.5 EK ÜRÜNLER */}
           {activeSection === 'addons' && <AddonsManager />}
 
           {/* 4. ANASAYFA SLIDER YÖNETİCİSİ */}
@@ -1412,7 +1526,7 @@ export default function AdminDashboardPage() {
           {/* 4.2 POPUP DUYURU YÖNETİMİ */}
           {activeSection === 'popups' && <PopupManager />}
 
-          {/* 4.5 TEDARİKÇİLERİMİZ (GERÇEK LOGOLAR & FOOTER KAYAN BAR) */}
+          {/* 4.5 TEDARİKÇİLERİMİZ */}
           {activeSection === 'suppliers' && (
             <div className="space-y-6">
               <div className="bg-white rounded-2xl p-6 border border-slate-200 shadow-sm flex flex-wrap items-center justify-between gap-4">
@@ -1439,17 +1553,17 @@ export default function AdminDashboardPage() {
             </div>
           )}
 
-          {/* 5. SİPARİŞLER & DONDURMA (ARAMA ÇUBUĞU + TARİH SIRALAMASI) */}
+          {/* 5. SİPARİŞLER & DONDURMA (FİLTRE + ARAMA + SAYFALAMA) */}
           {activeSection === 'orders' && (
             <div className="bg-white rounded-2xl p-6 border border-slate-200 shadow-sm space-y-5">
               <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-slate-100 pb-4">
                 <div>
                   <h2 className="text-lg font-extrabold text-slate-900">
                     Tüm Siparişler ve Teslimat Günü Dondurma ({filteredAndSortedOrders.length}
-                    {orderSearch.trim() ? ` / ${orders.length}` : ''})
+                    {filteredAndSortedOrders.length !== orders.length ? ` / ${orders.length}` : ''})
                   </h2>
                   <p className="text-xs text-slate-500">
-                    Müşteri adı, telefon, sipariş numarası, paket veya ilçe/mahalle ile anlık arama yapıp tarihe göre sıralayabilirsiniz.
+                    Durum filtresi, arama ve sayfalama ile tüm siparişlere anında ulaşabilirsiniz.
                   </p>
                 </div>
 
@@ -1458,7 +1572,7 @@ export default function AdminDashboardPage() {
                     <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-2.5" />
                     <input
                       type="text"
-                      placeholder="Müşteri, telefon, DB- no veya paket ara..."
+                      placeholder="Müşteri, telefon, WC-/DB- no veya paket ara..."
                       value={orderSearch}
                       onChange={(e) => setOrderSearch(e.target.value)}
                       className="w-full border border-slate-300 rounded-xl pl-10 pr-8 py-2 text-xs focus:outline-none focus:border-emerald-600"
@@ -1485,11 +1599,48 @@ export default function AdminDashboardPage() {
                     <option value="end_date_asc">Sırala: Bitiş Tarihi Yaklaşan</option>
                     <option value="start_date_desc">Sırala: Başlangıç Tarihine Göre</option>
                   </select>
+
+                  <select
+                    value={orderPageSize}
+                    onChange={(e) => setOrderPageSize(Number(e.target.value))}
+                    className="border border-slate-300 rounded-xl px-3 py-2 text-xs font-bold text-slate-700 bg-white"
+                  >
+                    <option value={25}>25 / Sayfa</option>
+                    <option value={50}>50 / Sayfa</option>
+                    <option value={100}>100 / Sayfa</option>
+                  </select>
                 </div>
               </div>
 
+              {/* HIZLI DURUM FİLTRE BUTONLARI */}
+              <div className="flex flex-wrap items-center gap-2">
+                {[
+                  { key: 'all', label: `Tümü (${orderStatusCounts.all})` },
+                  { key: 'active', label: `Aktif (${orderStatusCounts.active})` },
+                  {
+                    key: 'pending_payment',
+                    label: `Havale Bekliyor (${orderStatusCounts.pending_payment})`,
+                  },
+                  { key: 'completed', label: `Tamamlandı (${orderStatusCounts.completed})` },
+                  { key: 'cancelled', label: `İptal (${orderStatusCounts.cancelled})` },
+                ].map((tab) => (
+                  <button
+                    key={tab.key}
+                    type="button"
+                    onClick={() => setOrderStatusFilter(tab.key as any)}
+                    className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer ${
+                      orderStatusFilter === tab.key
+                        ? 'bg-emerald-600 text-white shadow-sm'
+                        : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                    }`}
+                  >
+                    {tab.label}
+                  </button>
+                ))}
+              </div>
+
               <div className="space-y-3">
-                {filteredAndSortedOrders.map((order) => {
+                {paginatedOrders.map((order) => {
                   const orderDeliveries = deliveries.filter((d) => d.order_id === order.id)
                   const isExpanded = expandedOrderId === order.id
                   const isPendingPayment = order.status === 'pending_payment'
@@ -1514,6 +1665,16 @@ export default function AdminDashboardPage() {
                             {isPendingPayment && (
                               <span className="bg-amber-100 text-amber-900 border border-amber-300 text-[10px] font-extrabold px-2.5 py-0.5 rounded-full">
                                 Havale Onayı Bekliyor
+                              </span>
+                            )}
+                            {order.status === 'active' && (
+                              <span className="bg-emerald-100 text-emerald-800 text-[10px] font-extrabold px-2 py-0.5 rounded-full">
+                                Aktif
+                              </span>
+                            )}
+                            {order.status === 'completed' && (
+                              <span className="bg-slate-100 text-slate-600 text-[10px] font-bold px-2 py-0.5 rounded-full">
+                                Tamamlandı
                               </span>
                             )}
                             {Number(order.balance_due || 0) > 0 && (
@@ -1691,21 +1852,103 @@ export default function AdminDashboardPage() {
                   </div>
                 )}
               </div>
+
+              {/* SİPARİŞLER SAYFALAMA ÇUBUĞU */}
+              {totalOrderPages > 1 && (
+                <div className="flex flex-wrap items-center justify-between gap-3 pt-4 border-t border-slate-100 text-xs">
+                  <span className="text-slate-500 font-semibold">
+                    Toplam <strong>{filteredAndSortedOrders.length}</strong> kayıttan{' '}
+                    <strong>{(orderPage - 1) * orderPageSize + 1}</strong> –{' '}
+                    <strong>
+                      {Math.min(orderPage * orderPageSize, filteredAndSortedOrders.length)}
+                    </strong>{' '}
+                    arası gösteriliyor (Sayfa {orderPage} / {totalOrderPages})
+                  </span>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      disabled={orderPage <= 1}
+                      onClick={() => setOrderPage((p) => Math.max(1, p - 1))}
+                      className="px-3 py-1.5 rounded-lg border border-slate-300 font-bold text-slate-700 hover:bg-slate-100 disabled:opacity-40 inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      <ChevronLeft className="w-3.5 h-3.5" /> Önceki
+                    </button>
+                    <button
+                      type="button"
+                      disabled={orderPage >= totalOrderPages}
+                      onClick={() => setOrderPage((p) => Math.min(totalOrderPages, p + 1))}
+                      className="px-3 py-1.5 rounded-lg border border-slate-300 font-bold text-slate-700 hover:bg-slate-100 disabled:opacity-40 inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      Sonraki <ChevronRight className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
           )}
 
-          {/* 6. MÜŞTERİLER (CRM - DETAY MODALLI), İLETİŞİM MESAJLARI VE BÜLTEN ABONELERİ */}
+          {/* 6. MÜŞTERİLER (ARAMA + SIRALAMA + SAYFALAMA), MESAJLAR VE BÜLTEN */}
           {activeSection === 'customers' && (
             <div className="space-y-6">
               <div className="bg-white rounded-2xl p-6 border border-slate-200 shadow-sm space-y-4">
-                <div>
-                  <h2 className="text-lg font-extrabold text-slate-900">
-                    Müşteri Listesi ({stats.customers.length} Kişi)
-                  </h2>
-                  <p className="text-xs text-slate-500">
-                    Detaylı sipariş geçmişini ve incelediği sayfaları görmek için müşteriye tıklayın.
-                  </p>
+                <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-slate-100 pb-4">
+                  <div>
+                    <h2 className="text-lg font-extrabold text-slate-900">
+                      Müşteri Listesi ({filteredAndSortedCustomers.length}
+                      {filteredAndSortedCustomers.length !== stats.customers.length
+                        ? ` / ${stats.customers.length}`
+                        : ''}{' '}
+                      Kişi)
+                    </h2>
+                    <p className="text-xs text-slate-500">
+                      İsim, telefon, e-posta veya bölge ile anlık arama yapın; detay için satıra tıklayın.
+                    </p>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    <div className="relative flex-1 sm:w-72">
+                      <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-2.5" />
+                      <input
+                        type="text"
+                        placeholder="Müşteri adı, telefon, e-posta veya ilçe ara..."
+                        value={customerSearch}
+                        onChange={(e) => setCustomerSearch(e.target.value)}
+                        className="w-full border border-slate-300 rounded-xl pl-10 pr-8 py-2 text-xs focus:outline-none focus:border-emerald-600"
+                      />
+                      {customerSearch && (
+                        <button
+                          type="button"
+                          onClick={() => setCustomerSearch('')}
+                          title="Aramayı Temizle"
+                          className="absolute right-2.5 top-2.5 text-slate-400 hover:text-slate-700 cursor-pointer"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
+
+                    <select
+                      value={customerSort}
+                      onChange={(e) => setCustomerSort(e.target.value as any)}
+                      className="border border-slate-300 rounded-xl px-3 py-2 text-xs font-bold text-slate-700 bg-white"
+                    >
+                      <option value="spent_desc">Sırala: En Çok Harcayan</option>
+                      <option value="orders_desc">Sırala: En Çok Sipariş</option>
+                      <option value="name_asc">Sırala: İsim (A-Z)</option>
+                    </select>
+
+                    <select
+                      value={customerPageSize}
+                      onChange={(e) => setCustomerPageSize(Number(e.target.value))}
+                      className="border border-slate-300 rounded-xl px-3 py-2 text-xs font-bold text-slate-700 bg-white"
+                    >
+                      <option value={25}>25 / Sayfa</option>
+                      <option value={50}>50 / Sayfa</option>
+                      <option value={100}>100 / Sayfa</option>
+                    </select>
+                  </div>
                 </div>
+
                 <div className="overflow-x-auto">
                   <table className="w-full text-left border-collapse text-xs sm:text-sm">
                     <thead>
@@ -1719,25 +1962,34 @@ export default function AdminDashboardPage() {
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
-                      {stats.customers.map((c, i) => (
+                      {paginatedCustomers.map((c, i) => (
                         <tr
-                          key={i}
+                          key={`${c.email || c.phone || c.name}-${i}`}
                           onClick={() => setSelectedCustomer(c)}
                           className="hover:bg-emerald-50/50 cursor-pointer transition"
                         >
-                          <td className="p-3 font-bold text-slate-900">{c.name}</td>
+                          <td className="p-3 font-bold text-slate-900">
+                            {c.name}
+                            {c.orderCount > 0 && (
+                              <span className="ml-2 text-[10px] font-bold bg-emerald-50 text-emerald-700 px-1.5 py-0.5 rounded">
+                                {c.orderCount} sipariş
+                              </span>
+                            )}
+                          </td>
                           <td className="p-3">
                             <span className="block font-semibold">{c.phone}</span>
                             <span className="text-xs text-slate-400">{c.email || '-'}</span>
                           </td>
                           <td className="p-3">
-                            <span className="font-semibold block">{c.district}</span>
-                            <span className="text-xs text-slate-500">{c.neighborhood}</span>
+                            <span className="font-semibold block">{c.district || '-'}</span>
+                            <span className="text-xs text-slate-500">{c.neighborhood || '-'}</span>
                           </td>
                           <td className="p-3 text-xs">
                             {c.height || '-'} cm / {c.weight || '-'} kg
                           </td>
-                          <td className="p-3 text-xs text-red-600">{c.notes || '-'}</td>
+                          <td className="p-3 text-xs text-red-600 max-w-[200px] truncate">
+                            {c.notes || '-'}
+                          </td>
                           <td className="p-3 font-extrabold text-emerald-700">
                             <div className="flex items-center justify-between gap-2">
                               <span>{formatTRY(c.totalSpent)}</span>
@@ -1756,9 +2008,51 @@ export default function AdminDashboardPage() {
                           </td>
                         </tr>
                       ))}
+                      {paginatedCustomers.length === 0 && (
+                        <tr>
+                          <td colSpan={6} className="p-8 text-center text-slate-400 text-xs">
+                            Arama kriterine uygun müşteri bulunamadı.
+                          </td>
+                        </tr>
+                      )}
                     </tbody>
                   </table>
                 </div>
+
+                {/* MÜŞTERİLER SAYFALAMA ÇUBUĞU */}
+                {totalCustomerPages > 1 && (
+                  <div className="flex flex-wrap items-center justify-between gap-3 pt-4 border-t border-slate-100 text-xs">
+                    <span className="text-slate-500 font-semibold">
+                      Toplam <strong>{filteredAndSortedCustomers.length}</strong> müşteriden{' '}
+                      <strong>{(customerPage - 1) * customerPageSize + 1}</strong> –{' '}
+                      <strong>
+                        {Math.min(
+                          customerPage * customerPageSize,
+                          filteredAndSortedCustomers.length
+                        )}
+                      </strong>{' '}
+                      arası gösteriliyor (Sayfa {customerPage} / {totalCustomerPages})
+                    </span>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        disabled={customerPage <= 1}
+                        onClick={() => setCustomerPage((p) => Math.max(1, p - 1))}
+                        className="px-3 py-1.5 rounded-lg border border-slate-300 font-bold text-slate-700 hover:bg-slate-100 disabled:opacity-40 inline-flex items-center gap-1 cursor-pointer"
+                      >
+                        <ChevronLeft className="w-3.5 h-3.5" /> Önceki
+                      </button>
+                      <button
+                        type="button"
+                        disabled={customerPage >= totalCustomerPages}
+                        onClick={() => setCustomerPage((p) => Math.min(totalCustomerPages, p + 1))}
+                        className="px-3 py-1.5 rounded-lg border border-slate-300 font-bold text-slate-700 hover:bg-slate-100 disabled:opacity-40 inline-flex items-center gap-1 cursor-pointer"
+                      >
+                        Sonraki <ChevronRight className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                )}
               </div>
 
               <div className="bg-white rounded-2xl p-6 border border-slate-200 shadow-sm space-y-4">
@@ -2375,7 +2669,7 @@ export default function AdminDashboardPage() {
 
                 {corporatePages.length === 0 ? (
                   <p className="text-xs text-slate-500 py-8 text-center">
-                    Henüz kayıtlı kurumsal sayfa yok. Soldaki formdan ekleyebilir veya SQL başlangıç verisini çalıştırabilirsiniz.
+                    Henüz kayıtlı kurumsal sayfa yok.
                   </p>
                 ) : (
                   <div className="space-y-3">
@@ -2467,7 +2761,7 @@ export default function AdminDashboardPage() {
             </div>
           )}
 
-          {/* 10. SIKÇA SORULAN SORULAR (SSS) YÖNETİCİSİ */}
+          {/* 10. SSS YÖNETİCİSİ */}
           {activeSection === 'faqs' && (
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
               <div className="lg:col-span-5 bg-white rounded-2xl p-6 border border-slate-200 shadow-sm space-y-4 h-fit">
@@ -2947,7 +3241,7 @@ export default function AdminDashboardPage() {
             </div>
           )}
 
-          {/* 13. YETKİLİ KULLANICILAR YÖNETİMİ */}
+          {/* 13. YETKİLİ KULLANICILAR */}
           {activeSection === 'admins' && (
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
               <div className="lg:col-span-5 bg-white rounded-2xl p-6 border border-slate-200 shadow-sm space-y-4 h-fit">
@@ -3062,10 +3356,10 @@ export default function AdminDashboardPage() {
             </div>
           )}
 
-          {/* 13.5 SEO, ANALİTİK & PİKSEL (SİTE KİT) */}
+          {/* 13.5 SEO, ANALİTİK & PİKSEL */}
           {activeSection === 'tracking' && <TrackingManager />}
 
-          {/* 14. GENEL AYARLAR, WHATSAPP, SİPARİŞ NO ÖN EKİ, SOSYAL MEDYA VE GOOGLE YORUMLARI */}
+          {/* 14. GENEL AYARLAR */}
           {activeSection === 'settings' && (
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
               <form
@@ -3203,7 +3497,6 @@ export default function AdminDashboardPage() {
               </form>
 
               <div className="lg:col-span-5 space-y-6">
-                {/* SİPARİŞ NUMARASI FORMATI */}
                 <div className="bg-white rounded-2xl p-6 border border-slate-200 shadow-sm space-y-3">
                   <h3 className="text-base font-extrabold text-slate-900">
                     Ardışık Sipariş Numarası Ön Eki
@@ -3270,7 +3563,6 @@ export default function AdminDashboardPage() {
                     ))}
                   </div>
 
-                  {/* HAVALE / EFT BANKA HESAPLARI */}
                   <div className="pt-3 border-t border-slate-100 space-y-3">
                     <div className="flex items-center justify-between">
                       <span className="text-xs font-extrabold text-slate-800">
@@ -3397,7 +3689,7 @@ export default function AdminDashboardPage() {
                 </div>
               </div>
 
-              {/* SOSYAL MEDYA HESAPLARI (+ İLE ARTIRILABİLİR) */}
+              {/* SOSYAL MEDYA */}
               <div className="lg:col-span-6 bg-white rounded-2xl p-6 border border-slate-200 shadow-sm space-y-4">
                 <div className="flex items-center justify-between gap-2">
                   <div>
@@ -3538,7 +3830,7 @@ export default function AdminDashboardPage() {
                 </button>
               </div>
 
-              {/* GOOGLE YORUMLARI YÖNETİCİSİ */}
+              {/* GOOGLE YORUMLARI */}
               <div className="lg:col-span-6 bg-white rounded-2xl p-6 border border-slate-200 shadow-sm space-y-4">
                 <div className="flex items-center justify-between gap-2">
                   <div>
@@ -3614,7 +3906,7 @@ export default function AdminDashboardPage() {
                   {(!Array.isArray(generalSettings.google_reviews) ||
                     generalSettings.google_reviews.length === 0) && (
                     <p className="text-xs text-slate-500 bg-slate-50 border border-dashed border-slate-300 rounded-xl p-3">
-                      Henüz özel yorum eklenmedi (ön yüzde varsayılan 3 yorum gösteriliyor). Yukarıdan <strong>+ Yorum Ekle</strong> diyerek kendi yorumlarınızı girebilirsiniz.
+                      Henüz özel yorum eklenmedi (ön yüzde varsayılan 3 yorum gösteriliyor).
                     </p>
                   )}
                   {(Array.isArray(generalSettings.google_reviews)
@@ -4093,7 +4385,7 @@ export default function AdminDashboardPage() {
         </div>
       )}
 
-      {/* MODAL 2: SLIDER EKLEME / DÜZENLEME */}
+      {/* MODAL 2: SLIDER */}
       {editingSlide && (
         <div className="fixed inset-0 bg-slate-950/70 z-50 flex items-center justify-center p-4">
           <form
@@ -4249,7 +4541,7 @@ export default function AdminDashboardPage() {
         </div>
       )}
 
-      {/* MODAL 3: MAHALLE DÜZENLEME */}
+      {/* MODAL 3: MAHALLE */}
       {editingNeigh && (
         <div className="fixed inset-0 bg-slate-950/70 z-50 flex items-center justify-center p-4">
           <form
@@ -4344,7 +4636,7 @@ export default function AdminDashboardPage() {
         </div>
       )}
 
-      {/* MODAL 4: MÜŞTERİ DETAY, SİPARİŞ GEÇMİŞİ VE GEZİNME LOGLARI */}
+      {/* MODAL 4: MÜŞTERİ DETAY */}
       {selectedCustomer && (
         <div className="fixed inset-0 bg-slate-950/70 z-50 flex items-center justify-center p-4">
           <div className="bg-white rounded-3xl max-w-3xl w-full p-6 sm:p-8 max-h-[90vh] overflow-y-auto shadow-2xl space-y-6">
@@ -4367,7 +4659,6 @@ export default function AdminDashboardPage() {
               </button>
             </div>
 
-            {/* Özet Bilgiler */}
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
               <div className="bg-slate-50 p-3.5 rounded-2xl border border-slate-200">
                 <span className="text-slate-400 font-bold block">Toplam Harcama</span>
@@ -4394,7 +4685,6 @@ export default function AdminDashboardPage() {
               </div>
             </div>
 
-            {/* Müşterinin Tüm Siparişleri */}
             <div className="space-y-2.5">
               <h4 className="font-extrabold text-slate-900 text-sm">Sipariş Geçmişi</h4>
               <div className="divide-y divide-slate-100 border border-slate-200 rounded-2xl overflow-hidden text-xs">
@@ -4417,8 +4707,8 @@ export default function AdminDashboardPage() {
                           {o.order_number} — {o.package_title} ({o.duration_days} Gün)
                         </strong>
                         <span className="block text-slate-500">
-                          Başlangıç: {formatDateTR(o.start_date)} • Bitiş: {formatDateTR(o.estimated_end_date)} • Durum:{' '}
-                          {o.status}
+                          Başlangıç: {formatDateTR(o.start_date)} • Bitiş:{' '}
+                          {formatDateTR(o.estimated_end_date)} • Durum: {o.status}
                         </span>
                       </div>
                       <strong className="text-emerald-700 font-extrabold">
@@ -4441,7 +4731,6 @@ export default function AdminDashboardPage() {
               </div>
             </div>
 
-            {/* Müşterinin Site Gezinme / Aktivite Logları */}
             <div className="space-y-2.5">
               <div className="flex items-center justify-between">
                 <h4 className="font-extrabold text-slate-900 text-sm">
@@ -4493,7 +4782,7 @@ export default function AdminDashboardPage() {
         </div>
       )}
 
-      {/* MODAL 5: TEK EKRAN WHATSAPP / MANUEL SİPARİŞ & ÜYE EKLEME */}
+      {/* MODAL 5: MANUEL SİPARİŞ */}
       {manualOrderOpen && (
         <ManualOrderModal
           packages={packages}
@@ -4505,7 +4794,7 @@ export default function AdminDashboardPage() {
         />
       )}
 
-      {/* MODAL 6: SİPARİŞ DETAY, FATURA & MÜŞTERİ NOTLARI */}
+      {/* MODAL 6: SİPARİŞ DETAY */}
       {detailOrder && (
         <OrderDetailModal
           order={detailOrder}

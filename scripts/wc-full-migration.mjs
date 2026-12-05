@@ -26,8 +26,10 @@ const DRY_RUN = args.includes('--dry-run')
 const SKIP_DELIVERIES = args.includes('--no-deliveries')
 const limitArg = args.find((a) => a.startsWith('--limit='))
 const sinceArg = args.find((a) => a.startsWith('--since='))
+const checkDateArg = args.find((a) => a.startsWith('--check-date='))
 const MAX_LIMIT = limitArg ? Number(limitArg.split('=')[1]) : Infinity
 const SINCE_DATE = sinceArg ? sinceArg.split('=')[1] : null // Örn: --since=2025-01-01
+const CHECK_DATE = checkDateArg ? checkDateArg.split('=')[1] : '2026-12-07'
 
 const WC_URL = (process.env.WC_STORE_URL || '').replace(/\/$/, '')
 const WC_KEY = process.env.WC_CONSUMER_KEY
@@ -40,6 +42,11 @@ const supabase = createClient(SUPABASE_URL, SUPABASE_SERVICE_KEY, {
 })
 
 const normalizeTR = (s) => String(s || '').trim().toLocaleLowerCase('tr-TR')
+
+function csvCell(val) {
+  const s = String(val ?? '').replace(/\r?\n/g, ' ').replace(/"/g, '""')
+  return `"${s}"`
+}
 
 function getTodayIstanbulStr() {
   const parts = new Intl.DateTimeFormat('en-CA', {
@@ -103,20 +110,44 @@ function parseStartDate(order) {
       day: '2-digit',
     }).formatToParts(d)
     const get = (t) => parts.find((p) => p.type === t)?.value || '01'
-    return `${get('year')}-${get('month')}-${get('day')}`
+    return { date: `${get('year')}-${get('month')}-${get('day')}`, source: 'timestamp' }
   }
 
-  const rawStr =
+  const rawStr = String(
     getMeta(order.meta_data, '_orddd_delivery_date') ||
-    getMeta(order.meta_data, 'Paket Başlangıç Tarihi : ')
+      getMeta(order.meta_data, 'Paket Başlangıç Tarihi : ') ||
+      ''
+  ).trim()
+
   if (rawStr) {
+    const trMatch = rawStr.match(/^(\d{1,2})[./-](\d{1,2})[./-](\d{4})/)
+    if (trMatch) {
+      const dd = trMatch[1].padStart(2, '0')
+      const mm = trMatch[2].padStart(2, '0')
+      const yyyy = trMatch[3]
+      return { date: `${yyyy}-${mm}-${dd}`, source: 'meta_tr' }
+    }
+    const isoMatch = rawStr.match(/^(\d{4})-(\d{2})-(\d{2})/)
+    if (isoMatch) {
+      return { date: `${isoMatch[1]}-${isoMatch[2]}-${isoMatch[3]}`, source: 'meta_iso' }
+    }
     const parsed = new Date(rawStr)
     if (!Number.isNaN(parsed.getTime())) {
-      return parsed.toISOString().slice(0, 10)
+      const parts = new Intl.DateTimeFormat('en-CA', {
+        timeZone: 'Europe/Istanbul',
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+      }).formatToParts(parsed)
+      const get = (t) => parts.find((p) => p.type === t)?.value || '01'
+      return { date: `${get('year')}-${get('month')}-${get('day')}`, source: 'meta_parsed' }
     }
   }
 
-  return String(order.date_created || new Date().toISOString()).slice(0, 10)
+  return {
+    date: String(order.date_created || new Date().toISOString()).slice(0, 10),
+    source: 'order_created_fallback',
+  }
 }
 
 function parseScheduleType(raw) {
@@ -128,6 +159,12 @@ function parseScheduleType(raw) {
     return 'except_sunday'
   }
   return 'every_day_sat_double'
+}
+
+function scheduleLabelTR(type) {
+  if (type === 'weekdays_only') return 'Sadece Hafta İçi'
+  if (type === 'except_sunday') return 'Pazar Hariç'
+  return 'Her Gün (Cmt 2 Paket)'
 }
 
 function parseTmEpoData(lineItems = []) {
@@ -148,11 +185,45 @@ function parseTmEpoData(lineItems = []) {
   return entries
 }
 
-function extractDurationDays(title, tmEntries = []) {
-  const combined = `${title} ${tmEntries.map((e) => `${e.name} ${e.value}`).join(' ')}`
-  const m = combined.match(/(\d{1,2})\s*(günlük|gunluk|gün|gun)/i)
-  if (m) return Number(m[1])
-  return 14
+function extractDurationDays(title, tmEntries = [], lineItems = []) {
+  const items =
+    Array.isArray(lineItems) && lineItems.length > 0 ? lineItems : [{ name: title, meta_data: [] }]
+  const itemDays = []
+  let anyFallback = false
+
+  for (const item of items) {
+    const itemName = String(item.name || '')
+    const tmMeta = (item.meta_data || []).find((m) => m.key === '_tmcartepo_data')
+    const itemTmText = Array.isArray(tmMeta?.value)
+      ? tmMeta.value.map((opt) => `${opt?.name || ''} ${opt?.value || ''}`).join(' ')
+      : ''
+    const otherMetaText = (item.meta_data || [])
+      .filter((m) => m && !String(m.key || '').startsWith('_') && typeof m.display_value === 'string')
+      .map((m) => `${m.display_key || m.key} ${m.display_value}`)
+      .join(' ')
+
+    const hay = `${itemName} ${itemTmText} ${otherMetaText}`
+    const m = hay.match(/(\d{1,2})\s*(günlük|gunluk|gün|gun)/i)
+
+    if (m) {
+      itemDays.push(Number(m[1]))
+    } else if (/juice|detox|detoks|shot|salata|tatlı|tatli|₺\s*\/\s*günlük/i.test(hay)) {
+      itemDays.push(Math.max(1, Number(item.quantity || 1)))
+    } else {
+      itemDays.push(14)
+      anyFallback = true
+    }
+  }
+
+  let totalDays = 14
+  if (itemDays.length === 1) {
+    totalDays = itemDays[0]
+  } else if (itemDays.length > 1) {
+    const allEqual = itemDays.every((d) => d === itemDays[0])
+    totalDays = allEqual ? itemDays[0] : itemDays.reduce((s, d) => s + d, 0)
+  }
+
+  return { days: totalDays || 14, isFallback: anyFallback }
 }
 
 function matchDistrict(candidates, districts) {
@@ -275,7 +346,7 @@ async function listExistingWcOrderNumbers() {
 async function run() {
   const todayStr = getTodayIstanbulStr()
   console.log(
-    `\n=== DIETBOX TAM AKTARIM (${DRY_RUN ? 'DRY-RUN / YAZMASIZ' : 'CANLI'}) | Bugün: ${todayStr}${
+    `\n=== DIETBOX TAM AKTARIM (${DRY_RUN ? 'DRY-RUN / YAZMASIZ' : 'CANLI'}) | Bugün: ${todayStr} | Kontrol Günü: ${CHECK_DATE}${
       SINCE_DATE ? ` | Başlangıç Filtresi: ${SINCE_DATE}` : ''
     } ===\n`
   )
@@ -379,10 +450,12 @@ async function run() {
   let pendingPaymentCount = 0
   let completedArchiveCount = 0
   let skippedOrders = 0
+  let checkDateActiveCount = 0
+  let warningCount = 0
   const profileEnriched = new Set()
+  const activeReportRows = []
 
   for (const o of wcOrders) {
-    // Ödenmemiş (pending), iptal, başarısız, iade ve çöp siparişleri atla
     if (
       ['pending', 'cancelled', 'failed', 'refunded', 'trash', 'checkout-draft'].includes(o.status)
     ) {
@@ -414,8 +487,12 @@ async function run() {
 
     const pkgBaseTitle =
       (o.line_items || []).map((i) => i.name).filter(Boolean).join(' + ') || 'DietBox Paketi'
-    const durationDays = extractDurationDays(pkgBaseTitle, tmEntries)
-    const startDate = parseStartDate(o)
+    const { days: durationDays, isFallback: isDurationFallback } = extractDurationDays(
+      pkgBaseTitle,
+      tmEntries,
+      o.line_items || []
+    )
+    const { date: startDate, source: startDateSource } = parseStartDate(o)
     const scheduleType = parseScheduleType(getMeta(o.meta_data, '_billing_wooccm20'))
 
     const { deliveries, estimatedEndDate } = buildDeliveries(
@@ -437,6 +514,43 @@ async function run() {
       ? 'active'
       : 'completed'
 
+    if (isStillActive || isActiveOnHold) {
+      const hasCheckDate = deliveries.some((del) => del.delivery_date === CHECK_DATE)
+      if (isStillActive && hasCheckDate) checkDateActiveCount++
+
+      const remainingDays = deliveries.filter((del) => del.delivery_date >= todayStr).length
+      const warnings = []
+      if (isDurationFallback) warnings.push('GUN_VARSAYILAN_14')
+      if (startDateSource === 'order_created_fallback') warnings.push('BASLANGIC_SIPARIS_TARIHI')
+      if (!dist) warnings.push('ILCE_ESLESMEDI')
+      if (!neigh) warnings.push('MAHALLE_ESLESMEDI')
+      if ((o.line_items || []).some((i) => Number(i.quantity || 1) > 1)) {
+        warnings.push('ADET_1DEN_FAZLA')
+      }
+      if (warnings.length > 0) warningCount++
+
+      activeReportRows.push({
+        orderNumber,
+        wcStatus: o.status,
+        mappedStatus,
+        fullName,
+        phone,
+        district: dist?.name || o.billing?.city || '-',
+        neighborhood: neigh?.name || '-',
+        packageTitle: pkgBaseTitle,
+        durationDays,
+        scheduleLabel: scheduleLabelTR(scheduleType),
+        startDate,
+        estimatedEndDate,
+        remainingDays,
+        hasCheckDate: hasCheckDate ? 'EVET' : 'HAYIR',
+        grandTotal: Number(o.total || 0),
+        tmSummary: tmEntries.map((e) => `${e.name}: ${e.value}`).join(' | '),
+        customerNote: o.customer_note || '',
+        warnings: warnings.join(', '),
+      })
+    }
+
     const invoiceTypeRaw = normalizeTR(getMeta(o.meta_data, '_billing_wooccm11'))
     const invoiceType =
       invoiceTypeRaw.includes('kurumsal') || o.billing?.company ? 'corporate' : 'individual'
@@ -454,13 +568,6 @@ async function run() {
     const grandTotal = Number(o.total || 0)
 
     if (DRY_RUN) {
-      if (importedOrders < 8) {
-        console.log(
-          `   [Önizleme] ${orderNumber} (${o.status}) | ${fullName} | ${dist?.name || '-'} / ${
-            neigh?.name || '-'
-          } | ${startDate} -> ${estimatedEndDate} (${durationDays}g) | ${mappedStatus.toUpperCase()}`
-        )
-      }
       importedOrders++
       if (isStillActive) activeOrdersCount++
       else if (isActiveOnHold) pendingPaymentCount++
@@ -554,12 +661,66 @@ async function run() {
     importedOrders++
   }
 
+  // AKTİF + ÖDEME BEKLEYEN KONTROL RAPORUNU CSV OLARAK YAZ
+  const reportPath = path.resolve(process.cwd(), 'scripts/aktif-paket-kontrol.csv')
+  const headers = [
+    'WC_Siparis_No',
+    'WC_Durum',
+    'Yeni_Durum',
+    'Musteri',
+    'Telefon',
+    'Ilce',
+    'Mahalle',
+    'Paket',
+    'Gun',
+    'Teslimat_Plani',
+    'Baslangic',
+    'Hesaplanan_Bitis',
+    'Kalan_Sevkiyat',
+    `Sevkiyat_${CHECK_DATE}`,
+    'Tutar',
+    'Uyarilar',
+    'Secenekler_TM',
+    'Musteri_Notu',
+  ]
+  const csvLines = [
+    headers.map(csvCell).join(';'),
+    ...activeReportRows.map((r) =>
+      [
+        r.orderNumber,
+        r.wcStatus,
+        r.mappedStatus,
+        r.fullName,
+        r.phone,
+        r.district,
+        r.neighborhood,
+        r.packageTitle,
+        r.durationDays,
+        r.scheduleLabel,
+        r.startDate,
+        r.estimatedEndDate,
+        r.remainingDays,
+        r.hasCheckDate,
+        r.grandTotal,
+        r.warnings,
+        r.tmSummary,
+        r.customerNote,
+      ]
+        .map(csvCell)
+        .join(';')
+    ),
+  ]
+  fs.writeFileSync(reportPath, '\uFEFF' + csvLines.join('\r\n'), 'utf8')
+
   console.log('\n================= TAM AKTARIM ÖZETİ =================')
-  console.log(`Yeni Müşteri     : ${createdUsers} (Atlanan: ${skippedUsers})`)
-  console.log(`Toplam Sipariş   : ${importedOrders} (Atlanan: ${skippedOrders})`)
-  console.log(`  - Aktif Takvim : ${activeOrdersCount}`)
-  console.log(`  - Ödeme Bekl.  : ${pendingPaymentCount}`)
-  console.log(`  - Geçmiş Arşiv : ${completedArchiveCount}`)
+  console.log(`Yeni Müşteri              : ${createdUsers} (Atlanan: ${skippedUsers})`)
+  console.log(`Toplam Sipariş            : ${importedOrders} (Atlanan: ${skippedOrders})`)
+  console.log(`  - Aktif Takvim          : ${activeOrdersCount}`)
+  console.log(`  - Ödeme Bekl.           : ${pendingPaymentCount}`)
+  console.log(`  - Geçmiş Arşiv          : ${completedArchiveCount}`)
+  console.log(`  - ${CHECK_DATE} Sevkiyatı : ${checkDateActiveCount} aktif paket`)
+  console.log(`  - Kontrol Uyarılı Kayıt : ${warningCount} kayıt (CSV'de "Uyarilar" sütununa bak)`)
+  console.log(`Kontrol Raporu Yazıldı    : ${reportPath}`)
   console.log('=====================================================\n')
 }
 
