@@ -13,20 +13,69 @@ export function getShortPackageName(rawTitle: string): string {
     .trim()
 
   const lower = cleaned.toLocaleLowerCase('tr-TR')
-  if (/(^|\s)21(\s|$)/.test(lower)) {
+
+  // 1) 21 Günlük Diyet & Detoks
+  if (
+    /(^|\s)21(\s|$)/.test(lower) &&
+    !lower.includes('fasting') &&
+    !lower.includes('protein') &&
+    !lower.includes('fit')
+  ) {
     if (lower.includes('glutensiz')) return 'Glutensiz 21 Günlük'
     return '21 Günlük'
   }
 
+  // 2) Protein+ / Fit Paket -> tek grupta birleştir ("PROTEİN+ /" hatasını bitirir)
+  if (lower.startsWith('protein+')) {
+    return 'Protein+'
+  }
+
+  // 3) Zayıflama ve Dengeli -> "ZAYIFLAMA VE" kesilmesini bitirir
+  if (lower.startsWith('zayıflama') || lower.startsWith('zayiflama')) {
+    return 'Zayıflama ve Dengeli'
+  }
+
+  // 4) Hamile / Emziren Anne -> "HAMİLE /" kesilmesini bitirir
+  if (lower.includes('hamile') || lower.includes('emziren')) {
+    return 'Hamile / Emziren Anne'
+  }
+
+  // 5) "5 Günlük Bahar Detoksu", "5 Günlük Katı & Sıvı Detoks Paketi" gibi gün sayısıyla başlayanları kesme
+  if (/^\d+\s+(günlük|gunluk|gün|gun|days)\b/i.test(cleaned)) {
+    return cleaned.replace(/\s+paketi$/i, '').trim()
+  }
+
   const words = cleaned.split(' ').filter(Boolean)
   if (words.length <= 2) return cleaned || 'Diğer Paket'
+  if (['ve', '&', '/', '-'].includes(words[1].toLocaleLowerCase('tr-TR')) && words[2]) {
+    return `${words[0]} ${words[1]} ${words[2]}`
+  }
   return `${words[0]} ${words[1]}`
 }
 
 function is21DayDetoxPackage(order: any): boolean {
   const title = String(order?.package_title || '').toLocaleLowerCase('tr-TR')
-  const has21 = /(^|\s|\()21(\s\vert{}günlük\vert{}gunluk\vert{}$\vert{}\))/.test(title) || Number(order?.duration_days) === 21
+
+  // IF, Protein+, Sporcu, Ofis, Keto, Vejetaryen, Anne, Zayıflama paketleri 21 gün olsa bile 21 Günlük Detoks değildir
+  const nonDetox21 =
+    title.includes('fasting') ||
+    title.includes('aralıklı') ||
+    title.includes('aralikli') ||
+    title.includes('protein') ||
+    title.includes('fit') ||
+    title.includes('sporcu') ||
+    title.includes('ofis') ||
+    title.includes('keto') ||
+    title.includes('vejetaryen') ||
+    title.includes('anne') ||
+    title.includes('zayıflama') ||
+    title.includes('zayiflama')
+
+  if (nonDetox21) return false
+
+  const has21 = /(^|\s|\()21(\s|günlük|gunluk|$|\))/.test(title)
   if (!has21) return false
+
   return (
     title.includes('detoks') ||
     title.includes('diyet') ||
@@ -61,7 +110,7 @@ function get21DayPhaseInfo(
   const combinedNotes = `${order.special_ops_note || ''} ${order.order_note || ''}`.toLocaleLowerCase('tr-TR')
   const skipJuice = combinedNotes.includes('juice yerine yemek')
 
-  // Juice günleri kontrolü:
+  // Juice günleri kuralı:
   // Bitiş Pazartesi ise -> önceki Cumartesi-Pazar juice, Pazartesi 3. Hafta yemek.
   // Diğer günlerde -> bitişe 0 veya 1 gün kala (son 2 gün) juice.
   if (end && !skipJuice) {
@@ -79,7 +128,7 @@ function get21DayPhaseInfo(
   // Hafta hesabı (Pazartesi bazlı):
   // Pzt(1), Sal(2), Çar(3) başlangıç -> o hafta 1. Hafta, sonraki Pzt 2. Hafta, sonraki Pzt 3. Hafta
   // Per(4), Cum(5), Cmt(6), Paz(0) başlangıç -> o hafta 3. Hafta, sonraki Pzt 1. Hafta, sonraki Pzt 2. Hafta
-  const startDow = start.getDay() // 0=Paz, 1=Pzt..6=Cmt
+  const startDow = start.getDay()
   const startMon = getMondayOfWeek(start)
   const targetMon = getMondayOfWeek(target)
   const weeksDiff = Math.round((targetMon.getTime() - startMon.getTime()) / (7 * 86400000))
@@ -244,7 +293,7 @@ export async function exportStyledDispatchExcel(
   ws.columns = [
     { width: 12 },
     { width: 22 },
-    { width: 26 },
+    { width: 28 },
     { width: 20 },
     { width: 26 },
     { width: 32 },
