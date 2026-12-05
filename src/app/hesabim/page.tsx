@@ -1190,7 +1190,13 @@ export default function CustomerAccountPage() {
                           <h3 className="font-extrabold text-slate-900">
                             {order.package_title} ({order.duration_days} Gün)
                           </h3>
-                          {balanceDue > 0 ? (
+                          {order.status === 'pending_payment' ||
+                          order.payment_status === 'pending' ? (
+                            <span className="inline-flex items-center gap-1 bg-amber-100 text-amber-900 border border-amber-300 text-[11px] font-extrabold px-2.5 py-0.5 rounded-full">
+                              <Clock className="w-3.5 h-3.5" />
+                              Havale Onayı Bekliyor
+                            </span>
+                          ) : balanceDue > 0 ? (
                             <span className="inline-flex items-center gap-1 bg-red-100 text-red-800 border border-red-300 text-[11px] font-extrabold px-2.5 py-0.5 rounded-full">
                               <AlertCircle className="w-3.5 h-3.5" />
                               Kalan Bakiye: {formatTRY(balanceDue)}
@@ -1333,6 +1339,12 @@ export default function CustomerAccountPage() {
                                 </span>
                               )}
                             </div>
+
+                            {card.status === 'pending_payment' && (
+                              <span className="text-[10px] font-bold text-amber-800 flex items-center gap-1">
+                                <Clock className="w-3 h-3" /> Havale Bekliyor
+                              </span>
+                            )}
 
                             {card.status === 'frozen' && (
                               <span className="text-[10px] font-bold text-blue-700 flex items-center gap-1">

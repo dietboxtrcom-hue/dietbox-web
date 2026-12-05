@@ -129,10 +129,13 @@ export default function CheckoutPage() {
   const [billingDistrict, setBillingDistrict] = useState('')
   const [billingAddress, setBillingAddress] = useState('')
 
-  // Ödeme Yöntemi & PayTR iFrame
+  // Ödeme Yöntemi, PayTR iFrame & Ananaslı Preloader
   const [paymentMethod, setPaymentMethod] = useState<'ziraat' | 'paytr' | 'iyzico' | 'eft'>('paytr')
   const [paytrIframeToken, setPaytrIframeToken] = useState<string | null>(null)
   const [submitting, setSubmitting] = useState(false)
+  const [submittingMessage, setSubmittingMessage] = useState(
+    'Siparişiniz ve teslimat takviminiz oluşturuluyor...'
+  )
   const [completedOrders, setCompletedOrders] = useState<
     {
       orderNumber: string
@@ -314,7 +317,7 @@ export default function CheckoutPage() {
     return days
   }, [minPrepDays, blockedDates, hourBucket, scheduleType, allowSundayStart, allowSaturdayStart])
 
-  // Plan değiştiğinde (örn. Sadece Hafta İçi seçildiğinde) geçersiz kalan başlangıç tarihini otomatik ilk açık güne kaydır
+  // Plan değiştiğinde geçersiz kalan başlangıç tarihini otomatik ilk açık güne kaydır
   useEffect(() => {
     if (!startDate) return
     const latestEarliestStr = format(effectiveEarliestDate, 'yyyy-MM-dd')
@@ -385,11 +388,13 @@ export default function CheckoutPage() {
     }
 
     setSubmitting(true)
+    setSubmittingMessage('Sipariş bilgileriniz hazırlanıyor...')
     try {
       const fullName = `${firstName} ${lastName}`.trim()
       let activeUserId = loggedUserId
 
       if (!activeUserId && createAccountOnCheckout) {
+        setSubmittingMessage('Üyelik hesabınız oluşturuluyor...')
         const supabase = createClient()
         const { data: signUpData, error: signUpErr } = await supabase.auth.signUp({
           email,
@@ -439,7 +444,14 @@ export default function CheckoutPage() {
         totalDeliveryDays: number
       }[] = []
 
-      for (const item of cartItems) {
+      for (let i = 0; i < cartItems.length; i++) {
+        const item = cartItems[i]
+        setSubmittingMessage(
+          cartItems.length > 1
+            ? `Siparişiniz ve teslimat takviminiz oluşturuluyor (${i + 1} / ${cartItems.length} paket)...`
+            : 'Siparişiniz ve teslimat takviminiz oluşturuluyor...'
+        )
+
         const res = await fetch('/api/orders', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -488,6 +500,7 @@ export default function CheckoutPage() {
       }
 
       if (activeUserId && primaryItem) {
+        setSubmittingMessage('Profil ve teslimat bilgileriniz güncelleniyor...')
         try {
           const supabase = createClient()
           let matchedDistrictId: number | null = primaryItem.districtId
@@ -558,6 +571,7 @@ export default function CheckoutPage() {
       setCartItems([])
 
       if (paymentMethod === 'paytr') {
+        setSubmittingMessage('PayTR güvenli 3D ödeme ekranına bağlanılıyor...')
         const combinedTitle = cartItems.map((i) => i.packageTitle).join(' + ')
         const payRes = await fetch('/api/paytr/token', {
           method: 'POST',
@@ -708,6 +722,34 @@ export default function CheckoutPage() {
 
   return (
     <main className="min-h-screen bg-slate-50 py-10 px-4 sm:px-6">
+      {/* ANANASLI TAM EKRAN SİPARİŞ PRELOADER */}
+      {submitting && (
+        <div className="fixed inset-0 z-[100] bg-[#0d1f18]/80 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl max-w-sm w-full p-8 shadow-2xl border border-emerald-100 text-center space-y-5">
+            <div className="relative w-24 h-24 mx-auto flex items-center justify-center">
+              <div className="absolute inset-0 rounded-full border-4 border-emerald-100 border-t-[#51a885] border-r-[#eab130] animate-spin" />
+              <div className="w-16 h-16 rounded-full bg-emerald-50 flex items-center justify-center shadow-inner">
+                <PineappleIcon className="w-10 h-10 animate-bounce" />
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <span className="inline-block text-[10px] font-extrabold uppercase tracking-[0.2em] text-[#51a885]">
+                DietBox Hazırlanıyor
+              </span>
+              <h3 className="text-lg font-black text-slate-900">Lütfen Bekleyiniz</h3>
+              <p className="text-xs font-semibold text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-xl px-3 py-2">
+                {submittingMessage}
+              </p>
+            </div>
+
+            <p className="text-[11px] text-slate-400 leading-relaxed">
+              İşleminiz güvenle tamamlanıyor. Lütfen bu sayfayı kapatmayın veya yenilemeyin.
+            </p>
+          </div>
+        </div>
+      )}
+
       {paytrIframeToken && (
         <div className="fixed inset-0 bg-slate-950/75 z-50 flex items-center justify-center p-4">
           <div className="bg-white rounded-3xl max-w-2xl w-full p-4 sm:p-6 shadow-2xl space-y-3">
@@ -1463,7 +1505,7 @@ export default function CheckoutPage() {
               <button
                 type="submit"
                 disabled={submitting}
-                className="w-full bg-slate-900 hover:bg-emerald-600 text-white font-bold py-4 px-6 rounded-xl transition cursor-pointer text-sm shadow-lg"
+                className="w-full bg-slate-900 hover:bg-emerald-600 disabled:opacity-60 text-white font-bold py-4 px-6 rounded-xl transition cursor-pointer text-sm shadow-lg"
               >
                 {submitting ? 'SİPARİŞİNİZ İŞLENİYOR...' : 'SİPARİŞİ ONAYLA'}
               </button>

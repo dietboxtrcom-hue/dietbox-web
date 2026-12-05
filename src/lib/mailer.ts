@@ -43,7 +43,7 @@ async function getBrandLogoUrl(): Promise<string> {
     // Varsayılan logo URL'sine düş
   }
 
-  return `${baseUrl}/images/logo.png`
+  return `${baseUrl}/images/logo/diet-box-logo.png`
 }
 
 async function wrapEmailLayout(title: string, contentHtml: string) {

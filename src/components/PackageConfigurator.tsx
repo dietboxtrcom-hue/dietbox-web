@@ -32,6 +32,7 @@ import {
   SlidersHorizontal,
   Minus,
   Plus,
+  AlertCircle,
 } from 'lucide-react'
 
 interface Props {
@@ -50,6 +51,90 @@ const OFFICE_MEAL_VARIANTS = [
   { key: '1m_1s_veg', label: '1 Ana + 1 Ara (Vejetaryen)', dailyDelta: 0 },
   { key: '1m_2s_veg', label: '1 Ana + 2 Ara (Vejetaryen)', dailyDelta: 20 },
 ]
+
+const BREAKFAST_VARIANTS = [
+  { key: 'jar_breakfast', label: 'Kavanoz Kahvaltı' },
+  { key: 'rotating_breakfast', label: 'Değişen Kahvaltı (Yumurta, Pankek, Yulaf)' },
+]
+
+const JAR_DESSERT_ITEMS = [
+  {
+    key: 'granola_parfe',
+    name: 'Granola Parfe',
+    desc: 'Süzme yoğurt, labne, bal, fıstık ezmesi, granola',
+  },
+  {
+    key: 'cilekli_granola_parfe',
+    name: 'Çilekli Granola Parfe',
+    desc: 'Çilek, süzme yoğurt, labne, bal, fıstık ezmesi, granola',
+  },
+  {
+    key: 'muzlu_granola_parfe',
+    name: 'Muzlu Granola Parfe',
+    desc: 'Muz, süzme yoğurt, labne, bal, fıstık ezmesi, granola',
+  },
+  {
+    key: 'orman_meyveli_granola_parfe',
+    name: 'Orman Meyveli Granola Parfe',
+    desc: 'Orman meyveleri, süzme yoğurt, labne, bal, fıstık ezmesi, granola',
+  },
+  {
+    key: 'yulaf_cheesecake',
+    name: 'Yulaf Cheesecake',
+    desc: 'Süzme yoğurt, labne, bal, fıstık ezmesi, chia, yulaf, böğürtlen marmelatı, bitter çikolata',
+  },
+  {
+    key: 'yulaf_lapasi',
+    name: 'Yulaf Lapası',
+    desc: 'Yulaf, süt, bal ve üzeri için özel süsleme',
+  },
+  {
+    key: 'cilekli_magnolia',
+    name: 'Çilekli Magnolia',
+    desc: 'Çilek, süt, mısır nişastası, glutensiz un, bal, yulaflı bisküvi',
+  },
+  {
+    key: 'muzlu_magnolia',
+    name: 'Muzlu Magnolia',
+    desc: 'Muz, süt, mısır nişastası, glutensiz un, bal, yulaflı bisküvi',
+  },
+  {
+    key: 'fit_supangle',
+    name: 'Fit Supangle',
+    desc: 'Süt, kakao, mısır nişastası, glutensiz un, bal, bitter çikolata',
+  },
+  {
+    key: 'fit_tiramisu',
+    name: 'Fit Tiramisu',
+    desc: 'Kedidili bisküvi, kahve, süt, kakao, glutensiz un, labne, mısır nişastası, bal',
+  },
+  {
+    key: 'kakaolu_chia_puding',
+    name: 'Kakaolu Chia Puding',
+    desc: 'Süt, chia tohumu, süzme yoğurt, bal, kakao, bitter çikolata, mevsim meyvesi',
+  },
+  {
+    key: 'fistik_ezmeli_chia_puding',
+    name: 'Fıstık Ezmeli Chia Puding',
+    desc: 'Süt, chia tohumu, bal, fıstık ezmesi, bitter çikolata, deniz tuzu',
+  },
+  {
+    key: 'snickers_bowl',
+    name: 'Snickers Bowl',
+    desc: 'Süzme yoğurt, bal, fıstık ezmesi, çikolata, fıstık parçaları',
+  },
+]
+
+const SHOT_ITEMS = [
+  { key: 'ginger_shot', name: 'Ginger Shot', desc: 'Taze zencefil & bağışıklık destekleyici' },
+  { key: 'green_shot', name: 'Green Shot', desc: 'Yeşil sebze & arındırıcı detoks' },
+  { key: 'pancar_shot', name: 'Pancar Shot', desc: 'Kırmızı pancar & antioksidan enerji' },
+  { key: 'power_shot', name: 'Power Shot', desc: 'Gün boyu zindelik sağlayan özel karışım' },
+]
+
+const JAR_MIN_TOTAL = 630
+const SHOT_UNIT_PRICE = 150
+const SHOT_MIN_QTY = 6
 
 export default function PackageConfigurator({
   pkg,
@@ -73,6 +158,25 @@ export default function PackageConfigurator({
   const categoryLower = ((pkg as any).category || '').toLocaleLowerCase('tr-TR')
   const slugLower = (pkg.slug || '').toLowerCase()
 
+  const isJarDessert =
+    slugLower.includes('fit-kavanoz-tatli') ||
+    titleLower.includes('kavanoz tatlı') ||
+    titleLower.includes('kavanoz tatli')
+
+  const isShotPackage =
+    slugLower.includes('shot-paketi') || titleLower.includes('shot paketi')
+
+  const isSpecialSalad =
+    slugLower.includes('special-salata') || titleLower.includes('special salata')
+
+  const isSingleBreakfast =
+    slugLower.includes('tek-ogun-kahvalti') ||
+    titleLower.includes('tek öğün kahvaltı') ||
+    titleLower.includes('tek ogun kahvalti')
+
+  const isFreeDaySelectable = isSpecialSalad || isSingleBreakfast
+  const isCustomMixPackage = isJarDessert || isShotPackage
+
   const isDetox =
     titleLower.includes('detoks') ||
     titleLower.includes('detox') ||
@@ -91,11 +195,12 @@ export default function PackageConfigurator({
     !slugLower.includes('21')
 
   const isOffice =
-    titleLower.includes('ofis') ||
-    titleLower.includes('office') ||
-    categoryLower.includes('ofis') ||
-    slugLower.includes('ofis') ||
-    slugLower.includes('office')
+    !isSingleBreakfast &&
+    (titleLower.includes('ofis') ||
+      titleLower.includes('office') ||
+      categoryLower.includes('ofis') ||
+      slugLower.includes('ofis') ||
+      slugLower.includes('office'))
 
   const isIntermittentFasting =
     titleLower.includes('aralıklı oruç') ||
@@ -122,18 +227,98 @@ export default function PackageConfigurator({
     slugLower.includes('emziren') ||
     slugLower.includes('protein')
 
-  // Glutensiz, Glutensiz Ofis ve Glutensiz Aralıklı Oruç paketlerinde Beslenme Hassasiyeti kapalı
-  const showDietAddonOption = !isAlreadyLactoseOrDairyFree && !(isGlutenFree && !isDetox)
-  const showGlutenFreeAddonOption = showDietAddonOption && isPregnantOrProtein && !isGlutenFree
-  const showMealRemovalOption = !isDetox && !isOffice
+  // Beslenme Hassasiyeti & Öğün Eksiltme görünürlük kuralları
+  const showDietAddonOption =
+    !isShotPackage &&
+    !isSpecialSalad &&
+    (isJarDessert ||
+      isSingleBreakfast ||
+      (!isAlreadyLactoseOrDairyFree && !(isGlutenFree && !isDetox)))
+
+  const showGlutenFreeAddonOption =
+    showDietAddonOption &&
+    !isJarDessert &&
+    (isSingleBreakfast || (isPregnantOrProtein && !isGlutenFree))
+
+  const showMealRemovalOption =
+    !isDetox && !isOffice && !isFreeDaySelectable && !isCustomMixPackage
 
   // Özelleştirme State'leri
   const [dietAddon, setDietAddon] = useState<
     'none' | 'lactose_free' | 'dairy_free' | 'gluten_free'
   >('none')
   const [removedMainMeals, setRemovedMainMeals] = useState<string[]>([])
-  const [removedSnackOption, setRemovedSnackOption] = useState<'none' | 'no_1_snack' | 'no_2_snacks'>('none')
+  const [removedSnackOption, setRemovedSnackOption] = useState<
+    'none' | 'no_1_snack' | 'no_2_snacks'
+  >('none')
   const [officeVariantKey, setOfficeVariantKey] = useState<string>('single_main')
+
+  // Yeni Paket State'leri
+  const [freeDays, setFreeDays] = useState<number>(1)
+  const [breakfastVariantKey, setBreakfastVariantKey] = useState<string>('jar_breakfast')
+  const [jarSize, setJarSize] = useState<'300ml' | '200ml'>('300ml')
+  const [jarQuantities, setJarQuantities] = useState<Record<string, number>>({})
+  const [shotQuantities, setShotQuantities] = useState<Record<string, number>>({})
+
+  const jarUnitPrice = jarSize === '300ml' ? 315 : 285
+
+  const { totalJarCount, jarTotalPrice, jarSelectionLabels } = useMemo(() => {
+    let count = 0
+    const labels: string[] = []
+    JAR_DESSERT_ITEMS.forEach((item) => {
+      const q = jarQuantities[item.key] || 0
+      if (q > 0) {
+        count += q
+        labels.push(`${q}x ${item.name}`)
+      }
+    })
+    return {
+      totalJarCount: count,
+      jarTotalPrice: count * jarUnitPrice,
+      jarSelectionLabels: labels,
+    }
+  }, [jarQuantities, jarUnitPrice])
+
+  const { totalShotCount, shotTotalPrice, shotSelectionLabels } = useMemo(() => {
+    let count = 0
+    const labels: string[] = []
+    SHOT_ITEMS.forEach((item) => {
+      const q = shotQuantities[item.key] || 0
+      if (q > 0) {
+        count += q
+        labels.push(`${q}x ${item.name}`)
+      }
+    })
+    return {
+      totalShotCount: count,
+      shotTotalPrice: count * SHOT_UNIT_PRICE,
+      shotSelectionLabels: labels,
+    }
+  }, [shotQuantities])
+
+  const updateJarQty = (key: string, delta: number) => {
+    setJarQuantities((prev) => {
+      const next = Math.max(0, (prev[key] || 0) + delta)
+      if (next === 0) {
+        const copy = { ...prev }
+        delete copy[key]
+        return copy
+      }
+      return { ...prev, [key]: next }
+    })
+  }
+
+  const updateShotQty = (key: string, delta: number) => {
+    setShotQuantities((prev) => {
+      const next = Math.max(0, (prev[key] || 0) + delta)
+      if (next === 0) {
+        const copy = { ...prev }
+        delete copy[key]
+        return copy
+      }
+      return { ...prev, [key]: next }
+    })
+  }
 
   // Paketin kendi özel periyotlarını baz al; Juice paketlerinde max 3 gün (1/2/3 Günlük)
   const effectiveTiers = useMemo(() => {
@@ -174,7 +359,6 @@ export default function PackageConfigurator({
           ? Math.round(under3[0].total_price / Math.max(1, under3[0].days))
           : Number(pkg.daily_base_price || 0)
 
-      // Admin sadece 1 günlük veya hiç <=3 gün tanımlamadıysa otomatik 1, 2, 3 Günlük oluştur
       if (under3.length <= 1) {
         return [1, 2, 3].map((d, idx) => ({
           id: idx + 1,
@@ -219,7 +403,11 @@ export default function PackageConfigurator({
   }, [effectiveTiers, isJuicePackage])
 
   const currentTier = effectiveTiers[selectedTierIdx] || effectiveTiers[0]
-  const selectedDays = currentTier?.days || (isJuicePackage ? 1 : 14)
+  const selectedDays = isCustomMixPackage
+    ? 1
+    : isFreeDaySelectable
+    ? freeDays
+    : currentTier?.days || (isJuicePackage ? 1 : 14)
 
   // Kalori seçimi
   const [selectedCalorieOption, setSelectedCalorieOption] = useState<string>('Diyetisyen Belirlesin')
@@ -344,7 +532,7 @@ export default function PackageConfigurator({
   const [addonQuantities, setAddonQuantities] = useState<Record<string, number>>({})
   const [quantity, setQuantity] = useState<number>(1)
 
-  const effectiveQuantity = isJuicePackage ? 1 : quantity
+  const effectiveQuantity = isJuicePackage || isCustomMixPackage ? 1 : quantity
 
   const updateAddonQty = (id: string, delta: number) => {
     setAddonQuantities((prev) => {
@@ -433,6 +621,19 @@ export default function PackageConfigurator({
         }
       }
 
+      if (isSingleBreakfast) {
+        const bv = BREAKFAST_VARIANTS.find((v) => v.key === breakfastVariantKey)
+        if (bv) labels.push(bv.label)
+      }
+
+      if (isJarDessert && jarSelectionLabels.length > 0) {
+        labels.push(`${jarSize} (${jarSelectionLabels.join(', ')})`)
+      }
+
+      if (isShotPackage && shotSelectionLabels.length > 0) {
+        labels.push(shotSelectionLabels.join(', '))
+      }
+
       if (showDietAddonOption) {
         if (dietAddon === 'lactose_free') {
           otherDelta += 100
@@ -449,7 +650,7 @@ export default function PackageConfigurator({
       if (showMealRemovalOption) {
         if (!isIntermittentFasting) {
           if (removedMainMeals.includes('no_breakfast')) {
-            otherDelta -= 100
+            otherDelta -= 80
             labels.push('Kahvaltısız')
           }
           if (removedMainMeals.includes('no_lunch')) {
@@ -480,6 +681,13 @@ export default function PackageConfigurator({
     }, [
       isOffice,
       officeVariantKey,
+      isSingleBreakfast,
+      breakfastVariantKey,
+      isJarDessert,
+      jarSize,
+      jarSelectionLabels,
+      isShotPackage,
+      shotSelectionLabels,
       showDietAddonOption,
       showGlutenFreeAddonOption,
       dietAddon,
@@ -526,11 +734,19 @@ export default function PackageConfigurator({
 
   // Anlık Fiyat Hesaplama Motoru
   const priceBreakdown = useMemo(() => {
+    const computedCustomPrice = isJarDessert
+      ? jarTotalPrice
+      : isShotPackage
+      ? shotTotalPrice
+      : isFreeDaySelectable
+      ? Number(pkg.daily_base_price || 0) * freeDays
+      : currentTier?.total_price ?? null
+
     return calculateDietboxPrice({
-      dailyBasePrice: pkg.daily_base_price,
+      dailyBasePrice: isCustomMixPackage ? 0 : pkg.daily_base_price,
       durationDays: selectedDays,
-      customDurationPrice: currentTier?.total_price ?? null,
-      discountPercentage: currentTier?.discount_percentage || 0,
+      customDurationPrice: computedCustomPrice,
+      discountPercentage: isFreeDaySelectable || isCustomMixPackage ? 0 : currentTier?.discount_percentage || 0,
       dailyCustomizationDelta,
       district: currentDistrict,
       neighborhood: currentNeighborhood,
@@ -538,6 +754,13 @@ export default function PackageConfigurator({
       quantity: effectiveQuantity,
     })
   }, [
+    isJarDessert,
+    jarTotalPrice,
+    isShotPackage,
+    shotTotalPrice,
+    isFreeDaySelectable,
+    freeDays,
+    isCustomMixPackage,
     pkg.daily_base_price,
     selectedDays,
     currentTier,
@@ -548,22 +771,49 @@ export default function PackageConfigurator({
     effectiveQuantity,
   ])
 
+  const minRequirementError = useMemo(() => {
+    if (isJarDessert && jarTotalPrice < JAR_MIN_TOTAL) {
+      return `Fit Kavanoz Tatlı Paketi için minimum sepet tutarı ${formatTRY(
+        JAR_MIN_TOTAL
+      )} olmalıdır (Kalan: ${formatTRY(JAR_MIN_TOTAL - jarTotalPrice)}).`
+    }
+    if (isShotPackage && totalShotCount < SHOT_MIN_QTY) {
+      return `Shot Paketi için minimum ${SHOT_MIN_QTY} adet seçim yapmalısınız (Kalan: ${
+        SHOT_MIN_QTY - totalShotCount
+      } adet).`
+    }
+    return null
+  }, [isJarDessert, jarTotalPrice, isShotPackage, totalShotCount])
+
   const pushCurrentSelectionToCart = (): boolean => {
     if (!currentDistrict || !currentNeighborhood) {
       alert('Lütfen teslimat yapılan aktif bir ilçe ve mahalle seçin.')
       return false
     }
 
+    if (minRequirementError) {
+      alert(minRequirementError)
+      return false
+    }
+
     const allLabels = [...customizationLabels, ...addonSummaryLabels]
     const customSuffix = allLabels.length > 0 ? ` [${allLabels.join(' • ')}]` : ''
+
+    const periodBadge = isJarDessert
+      ? `${totalJarCount} Adet ${jarSize}`
+      : isShotPackage
+      ? `${totalShotCount} Adet Shot`
+      : isFreeDaySelectable
+      ? `${freeDays} Günlük`
+      : currentTier?.label || `${selectedDays} Günlük`
 
     addCartItem({
       packageId: pkg.id,
       packageSlug: pkg.slug,
-      packageTitle: `${pkg.title} (${currentTier?.label || `${selectedDays} Günlük`})${
+      packageTitle: `${pkg.title} (${periodBadge})${
         hasCalorieChoice ? ` - ${selectedCalorieOption}` : ''
       }${customSuffix}`,
-      dailyBasePrice: pkg.daily_base_price,
+      dailyBasePrice: isCustomMixPackage ? priceBreakdown.packageSubtotal : pkg.daily_base_price,
       durationDays: selectedDays,
       cityId: selectedCityId,
       cityName: selectedCityObj?.name || 'İstanbul',
@@ -594,11 +844,19 @@ export default function PackageConfigurator({
     router.push('/odeme')
   }
 
-  // Beslenme hassasiyeti seçenekleri (Hamile/Emziren ve Protein+ için +Glutensiz)
+  // Beslenme hassasiyeti seçenekleri
   const dietSensitivityOptions = [
     { key: 'none', label: 'Standart', priceText: 'Dahil' },
-    { key: 'lactose_free', label: 'Laktozsuz', priceText: '+100 ₺ / gün' },
-    { key: 'dairy_free', label: 'Süt Ürünsüz', priceText: '+130 ₺ / gün' },
+    {
+      key: 'lactose_free',
+      label: 'Laktozsuz',
+      priceText: isJarDessert ? '+100 ₺' : '+100 ₺ / gün',
+    },
+    {
+      key: 'dairy_free',
+      label: 'Süt Ürünsüz',
+      priceText: isJarDessert ? '+130 ₺' : '+130 ₺ / gün',
+    },
     ...(showGlutenFreeAddonOption
       ? [{ key: 'gluten_free', label: 'Glutensiz', priceText: '+100 ₺ / gün' }]
       : []),
@@ -794,55 +1052,281 @@ export default function PackageConfigurator({
           </div>
         )}
 
-        {/* Paket Sayısı / Varyasyon Seçimi */}
-        <div className="pt-2">
-          <label className="block text-xs font-semibold text-amber-500 mb-1.5">
-            {isJuicePackage ? 'Gün Seçimi (En Fazla 3 Gün)' : 'Paket Sayısı'}{' '}
-            <span className="text-red-500">*</span>
-          </label>
-          <div className="flex flex-wrap items-center gap-4">
-            <select
-              value={selectedTierIdx}
-              onChange={(e) => setSelectedTierIdx(Number(e.target.value))}
-              disabled={effectiveTiers.length === 1}
-              className="border border-slate-300 rounded-lg px-3.5 py-2.5 text-sm text-slate-800 focus:outline-none focus:border-emerald-600 min-w-[260px] disabled:bg-slate-100 disabled:font-bold"
-            >
-              {effectiveTiers.map((tier, idx) => {
-                if (isOffice) {
-                  return (
-                    <option key={idx} value={idx}>
-                      {tier.days} Günlük
-                    </option>
-                  )
-                }
+        {/* FİT KAVANOZ TATLI SEÇİCİ (200ml / 300ml + 13 ÇEŞİT + MİN. 630 TL) */}
+        {isJarDessert && (
+          <div className="pt-3 border-t border-slate-100 space-y-4">
+            <div className="space-y-2">
+              <label className="block text-xs font-bold text-slate-800">
+                Kavanoz Boyutu Seçin <span className="text-red-500">*</span>
+              </label>
+              <div className="grid grid-cols-2 gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => setJarSize('300ml')}
+                  className={`p-3 rounded-xl border text-left transition cursor-pointer ${
+                    jarSize === '300ml'
+                      ? 'border-emerald-600 bg-emerald-50 text-emerald-950'
+                      : 'border-slate-200 bg-white text-slate-700 hover:border-slate-300'
+                  }`}
+                >
+                  <strong className="block text-sm font-extrabold">300 ml Kavanoz</strong>
+                  <span className="text-xs font-bold text-emerald-700">315 ₺ / adet</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setJarSize('200ml')}
+                  className={`p-3 rounded-xl border text-left transition cursor-pointer ${
+                    jarSize === '200ml'
+                      ? 'border-emerald-600 bg-emerald-50 text-emerald-950'
+                      : 'border-slate-200 bg-white text-slate-700 hover:border-slate-300'
+                  }`}
+                >
+                  <strong className="block text-sm font-extrabold">200 ml Kavanoz</strong>
+                  <span className="text-xs font-bold text-emerald-700">285 ₺ / adet</span>
+                </button>
+              </div>
+            </div>
 
-                const tierTotal =
-                  tier.total_price !== null && tier.total_price !== undefined
-                    ? Number(tier.total_price)
-                    : Math.round(
-                        pkg.daily_base_price *
-                          (1 - Number(tier.discount_percentage || 0) / 100)
-                      ) * tier.days
-                const effDaily = Math.round(tierTotal / Math.max(1, tier.days))
+            <div className="flex flex-wrap items-center justify-between gap-2 bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs">
+              <span className="font-bold text-slate-800">
+                Kavanoz Tatlı Çeşitleri (Min. Sepet: {formatTRY(JAR_MIN_TOTAL)})
+              </span>
+              <span
+                className={`font-extrabold px-2.5 py-1 rounded-full ${
+                  jarTotalPrice >= JAR_MIN_TOTAL
+                    ? 'bg-emerald-100 text-emerald-800'
+                    : 'bg-amber-100 text-amber-900'
+                }`}
+              >
+                {totalJarCount} Adet • {formatTRY(jarTotalPrice)}
+              </span>
+            </div>
 
+            <div className="space-y-2 max-h-80 overflow-y-auto pr-1">
+              {JAR_DESSERT_ITEMS.map((item) => {
+                const qty = jarQuantities[item.key] || 0
                 return (
-                  <option key={idx} value={idx}>
-                    {tier.label || `${tier.days} Günlük ; ${effDaily} ₺ / Günlük`}
-                  </option>
+                  <div
+                    key={item.key}
+                    className={`flex items-center justify-between gap-3 p-3 rounded-xl border transition ${
+                      qty > 0
+                        ? 'border-emerald-500 bg-emerald-50/50'
+                        : 'border-slate-200 bg-white'
+                    }`}
+                  >
+                    <div className="min-w-0">
+                      <p className="text-xs sm:text-sm font-bold text-slate-900">{item.name}</p>
+                      <p className="text-[11px] text-slate-500 leading-snug">{item.desc}</p>
+                    </div>
+                    <div className="flex items-center border border-slate-300 bg-white rounded-lg overflow-hidden shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => updateJarQty(item.key, -1)}
+                        disabled={qty === 0}
+                        className="px-2.5 py-1.5 text-slate-700 hover:bg-slate-100 disabled:opacity-30 cursor-pointer"
+                      >
+                        <Minus className="w-3.5 h-3.5" />
+                      </button>
+                      <span className="w-7 text-center text-xs font-extrabold text-slate-900">
+                        {qty}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => updateJarQty(item.key, 1)}
+                        className="px-2.5 py-1.5 text-emerald-700 hover:bg-emerald-50 cursor-pointer"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
                 )
               })}
-            </select>
-            <span className="text-base font-bold text-slate-900">
-              {formatTRY(priceBreakdown.packageSubtotal)}
-            </span>
+            </div>
           </div>
+        )}
 
-          {isJuicePackage && (
-            <p className="text-[11px] text-emerald-700 font-semibold mt-1.5">
-              Juice paketleri her gün 1 paket teslim edilecek şekilde en fazla 3 gün olarak sipariş edilebilir.
-            </p>
-          )}
-        </div>
+        {/* SHOT PAKETİ SEÇİCİ (4 ÇEŞİT + 150 TL + MİN. 6 ADET) */}
+        {isShotPackage && (
+          <div className="pt-3 border-t border-slate-100 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs">
+              <span className="font-bold text-slate-800">
+                Shot Seçimi (Adet {formatTRY(SHOT_UNIT_PRICE)} • Min. {SHOT_MIN_QTY} Adet)
+              </span>
+              <span
+                className={`font-extrabold px-2.5 py-1 rounded-full ${
+                  totalShotCount >= SHOT_MIN_QTY
+                    ? 'bg-emerald-100 text-emerald-800'
+                    : 'bg-amber-100 text-amber-900'
+                }`}
+              >
+                {totalShotCount} / {SHOT_MIN_QTY} Adet • {formatTRY(shotTotalPrice)}
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              {SHOT_ITEMS.map((item) => {
+                const qty = shotQuantities[item.key] || 0
+                return (
+                  <div
+                    key={item.key}
+                    className={`flex items-center justify-between gap-3 p-3 rounded-xl border transition ${
+                      qty > 0
+                        ? 'border-emerald-500 bg-emerald-50/50'
+                        : 'border-slate-200 bg-white'
+                    }`}
+                  >
+                    <div className="min-w-0">
+                      <p className="text-xs sm:text-sm font-bold text-slate-900">{item.name}</p>
+                      <p className="text-[11px] text-slate-500">{item.desc}</p>
+                    </div>
+                    <div className="flex items-center border border-slate-300 bg-white rounded-lg overflow-hidden shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => updateShotQty(item.key, -1)}
+                        disabled={qty === 0}
+                        className="px-2.5 py-1.5 text-slate-700 hover:bg-slate-100 disabled:opacity-30 cursor-pointer"
+                      >
+                        <Minus className="w-3.5 h-3.5" />
+                      </button>
+                      <span className="w-7 text-center text-xs font-extrabold text-slate-900">
+                        {qty}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => updateShotQty(item.key, 1)}
+                        className="px-2.5 py-1.5 text-emerald-700 hover:bg-emerald-50 cursor-pointer"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                )
+              })}
+            </div>
+          </div>
+        )}
+
+        {/* 1-30 GÜN SERBEST GÜN SEÇİCİ (SPECİAL SALATALAR & TEK ÖĞÜN KAHVALTI) */}
+        {isFreeDaySelectable && (
+          <div className="pt-2 space-y-2">
+            <label className="block text-xs font-semibold text-amber-600">
+              Gün Sayısı Seçimi (1 - 30 Gün) <span className="text-red-500">*</span>
+            </label>
+            <div className="flex flex-wrap items-center gap-3">
+              <div className="flex items-center border border-slate-300 rounded-lg overflow-hidden bg-white">
+                <button
+                  type="button"
+                  onClick={() => setFreeDays((d) => Math.max(1, d - 1))}
+                  className="px-3 py-2.5 text-slate-700 hover:bg-slate-100 font-bold cursor-pointer"
+                >
+                  -
+                </button>
+                <select
+                  value={freeDays}
+                  onChange={(e) => setFreeDays(Number(e.target.value))}
+                  className="px-3 py-2.5 text-sm font-bold text-slate-900 bg-white focus:outline-none"
+                >
+                  {Array.from({ length: 30 }, (_, i) => i + 1).map((day) => (
+                    <option key={day} value={day}>
+                      {day} Günlük ({formatTRY(Number(pkg.daily_base_price || 0) * day)})
+                    </option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  onClick={() => setFreeDays((d) => Math.min(30, d + 1))}
+                  className="px-3 py-2.5 text-slate-700 hover:bg-slate-100 font-bold cursor-pointer"
+                >
+                  +
+                </button>
+              </div>
+              <span className="text-base font-bold text-slate-900">
+                {formatTRY(priceBreakdown.packageSubtotal)}
+              </span>
+            </div>
+          </div>
+        )}
+
+        {/* TEK ÖĞÜN KAHVALTI SEÇENEĞİ (KAVANOZ / DEĞİŞEN KAHVALTI) */}
+        {isSingleBreakfast && (
+          <div className="pt-3 border-t border-slate-100 space-y-2">
+            <label className="block text-xs font-bold text-slate-800 flex items-center gap-1.5">
+              <Utensils className="w-3.5 h-3.5 text-emerald-600" />
+              Kahvaltı Türü Seçin <span className="text-red-500">*</span>
+            </label>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              {BREAKFAST_VARIANTS.map((v) => {
+                const active = breakfastVariantKey === v.key
+                return (
+                  <button
+                    key={v.key}
+                    type="button"
+                    onClick={() => setBreakfastVariantKey(v.key)}
+                    className={`p-3 rounded-xl border text-left transition cursor-pointer ${
+                      active
+                        ? 'border-emerald-600 bg-emerald-50 text-emerald-950'
+                        : 'border-slate-200 bg-white text-slate-700 hover:border-slate-300'
+                    }`}
+                  >
+                    <strong className="block text-xs font-extrabold">{v.label}</strong>
+                  </button>
+                )
+              })}
+            </div>
+          </div>
+        )}
+
+        {/* STANDART PAKET SAYISI / VARYASYON SEÇİMİ */}
+        {!isCustomMixPackage && !isFreeDaySelectable && (
+          <div className="pt-2">
+            <label className="block text-xs font-semibold text-amber-500 mb-1.5">
+              {isJuicePackage ? 'Gün Seçimi (En Fazla 3 Gün)' : 'Paket Sayısı'}{' '}
+              <span className="text-red-500">*</span>
+            </label>
+            <div className="flex flex-wrap items-center gap-4">
+              <select
+                value={selectedTierIdx}
+                onChange={(e) => setSelectedTierIdx(Number(e.target.value))}
+                disabled={effectiveTiers.length === 1}
+                className="border border-slate-300 rounded-lg px-3.5 py-2.5 text-sm text-slate-800 focus:outline-none focus:border-emerald-600 min-w-[260px] disabled:bg-slate-100 disabled:font-bold"
+              >
+                {effectiveTiers.map((tier, idx) => {
+                  if (isOffice) {
+                    return (
+                      <option key={idx} value={idx}>
+                        {tier.days} Günlük
+                      </option>
+                    )
+                  }
+
+                  const tierTotal =
+                    tier.total_price !== null && tier.total_price !== undefined
+                      ? Number(tier.total_price)
+                      : Math.round(
+                          pkg.daily_base_price *
+                            (1 - Number(tier.discount_percentage || 0) / 100)
+                        ) * tier.days
+                  const effDaily = Math.round(tierTotal / Math.max(1, tier.days))
+
+                  return (
+                    <option key={idx} value={idx}>
+                      {tier.label || `${tier.days} Günlük ; ${effDaily} ₺ / Günlük`}
+                    </option>
+                  )
+                })}
+              </select>
+              <span className="text-base font-bold text-slate-900">
+                {formatTRY(priceBreakdown.packageSubtotal)}
+              </span>
+            </div>
+
+            {isJuicePackage && (
+              <p className="text-[11px] text-emerald-700 font-semibold mt-1.5">
+                Juice paketleri her gün 1 paket teslim edilecek şekilde en fazla 3 gün olarak sipariş edilebilir.
+              </p>
+            )}
+          </div>
+        )}
 
         {/* OFİS PAKETİ 5 ÖĞÜN SEÇENEĞİ */}
         {isOffice && (
@@ -935,7 +1419,7 @@ export default function PackageConfigurator({
                 {!isIntermittentFasting && (
                   <div className="grid grid-cols-3 gap-2">
                     {[
-                      { key: 'no_breakfast', label: 'Kahvaltısız', delta: '-100 ₺ / gün' },
+                      { key: 'no_breakfast', label: 'Kahvaltısız', delta: '-80 ₺ / gün' },
                       { key: 'no_lunch', label: 'Öğlensiz', delta: '-100 ₺ / gün' },
                       { key: 'no_dinner', label: 'Akşamsız', delta: '-100 ₺ / gün' },
                     ].map((m) => {
@@ -1120,6 +1604,14 @@ export default function PackageConfigurator({
           </div>
         )}
 
+        {/* MİNİMUM SEPET / ADET UYARISI */}
+        {minRequirementError && (
+          <div className="bg-amber-50 border border-amber-300 rounded-xl px-4 py-3 text-xs font-bold text-amber-950 flex items-center gap-2">
+            <AlertCircle className="w-4 h-4 text-amber-600 shrink-0" />
+            <span>{minRequirementError}</span>
+          </div>
+        )}
+
         {/* 4. SEÇENEK FİYATI & TOPLAM FİYAT */}
         <div className="pt-4 border-t border-slate-200 space-y-2">
           <div className="space-y-0.5">
@@ -1137,9 +1629,9 @@ export default function PackageConfigurator({
           </div>
         </div>
 
-        {/* 5. ADET (JUICE'DA SABİT 1) VE SEPETE EKLE / HEMEN AL */}
+        {/* 5. ADET (JUICE VE KARIŞIK PAKETLERDE SABİT 1) VE SEPETE EKLE / HEMEN AL */}
         <div className="pt-3 flex flex-wrap items-center gap-3">
-          {!isJuicePackage && (
+          {!isJuicePackage && !isCustomMixPackage && (
             <div className="flex items-center border border-slate-300 rounded-lg overflow-hidden">
               <button
                 type="button"
@@ -1162,7 +1654,8 @@ export default function PackageConfigurator({
           <button
             type="button"
             onClick={handleAddToCart}
-            className="flex-1 bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs sm:text-sm py-3.5 px-6 rounded-lg transition flex items-center justify-center gap-2 cursor-pointer"
+            disabled={Boolean(minRequirementError)}
+            className="flex-1 bg-slate-900 hover:bg-slate-800 disabled:opacity-45 text-white font-bold text-xs sm:text-sm py-3.5 px-6 rounded-lg transition flex items-center justify-center gap-2 cursor-pointer"
           >
             <ShoppingBag className="w-4 h-4" />
             SEPETE EKLE
@@ -1171,7 +1664,8 @@ export default function PackageConfigurator({
           <button
             type="button"
             onClick={handleBuyNow}
-            className="flex-1 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs sm:text-sm py-3.5 px-6 rounded-lg transition flex items-center justify-center gap-2 cursor-pointer shadow-md"
+            disabled={Boolean(minRequirementError)}
+            className="flex-1 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-45 text-white font-bold text-xs sm:text-sm py-3.5 px-6 rounded-lg transition flex items-center justify-center gap-2 cursor-pointer shadow-md"
           >
             <Zap className="w-4 h-4" />
             HEMEN AL
