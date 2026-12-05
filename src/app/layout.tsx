@@ -7,6 +7,7 @@ import ActivityTracker from '@/components/ActivityTracker'
 import SitePopup, { SitePopupConfig } from '@/components/SitePopup'
 import { createAdminClient } from '@/lib/supabase/server'
 import TrackingScripts, { TrackingConfig } from '@/components/TrackingScripts'
+import { Analytics } from '@vercel/analytics/next'
 
 const geistSans = Geist({
   variable: '--font-geist-sans',
@@ -68,6 +69,7 @@ export default async function RootLayout({
         <ActivityTracker />
         <SitePopup config={popupConfig} />
         {children}
+        <Analytics />
       </body>
     </html>
   )
