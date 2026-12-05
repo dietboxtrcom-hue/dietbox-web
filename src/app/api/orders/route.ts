@@ -100,9 +100,9 @@ export async function POST(request: Request) {
 
     // 3. Ardışık sipariş numarası üret (Örn: DB-10001)
     const orderNumber = await generateSequentialOrderNumber(supabase)
-    const isEft = paymentMethod === 'eft'
+    const isPendingPayment = paymentMethod === 'eft' || paymentMethod === 'paytr'
 
-    // 4. Siparişi orders tablosuna kaydet (Havale ise onaylanana kadar pending_payment)
+    // 4. Siparişi orders tablosuna kaydet (Havale ve PayTR onaylanana kadar pending_payment)
     const { data: createdOrder, error: orderError } = await supabase
       .from('orders')
       .insert({
@@ -126,13 +126,13 @@ export async function POST(request: Request) {
         addons_total: Number(addonsTotal || 0),
         grand_total: Number(grandTotal),
         payment_method: paymentMethod,
-        payment_status: isEft ? 'pending' : 'paid',
+        payment_status: isPendingPayment ? 'pending' : 'paid',
         height_cm: heightCm ? Number(heightCm) : null,
         weight_kg: weightKg ? Number(weightKg) : null,
         order_note: orderNote || null,
         invoice_type: invoiceType,
         invoice_details: invoiceDetails || {},
-        status: isEft ? 'pending_payment' : 'active',
+        status: isPendingPayment ? 'pending_payment' : 'active',
       })
       .select('*')
       .single()
@@ -144,12 +144,12 @@ export async function POST(request: Request) {
       )
     }
 
-    // 5. Günlük mutfak ve kurye sevkiyat satırlarını oluştur (Havale ise onaylanana kadar beklet)
+    // 5. Günlük mutfak ve kurye sevkiyat satırlarını oluştur
     const deliveryRows = schedule.deliveries.map((d) => ({
       order_id: createdOrder.id,
       delivery_date: d.delivery_date,
       package_quantity: d.package_quantity * dailyQtyMultiplier,
-      status: isEft ? 'pending_payment' : 'scheduled',
+      status: isPendingPayment ? 'pending_payment' : 'scheduled',
     }))
 
     const { error: deliveriesError } = await supabase
@@ -160,22 +160,24 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: deliveriesError.message }, { status: 400 })
     }
 
-    // 6. Gmail SMTP üzerinden hem müşteriye hem admine çift taraflı sipariş maili gönder
-    await sendOrderEmails({
-      orderNumber: createdOrder.order_number,
-      customerName,
-      customerEmail: customerEmail || null,
-      customerPhone,
-      packageTitle,
-      durationDays: effectiveDurationDays,
-      startDate,
-      estimatedEndDate: schedule.estimatedEndDate,
-      districtName,
-      neighborhoodName,
-      fullAddress,
-      grandTotal: Number(grandTotal),
-      orderNote: orderNote || null,
-    })
+    // 6. PayTR değilse (Havale vb.) hemen mail gönder; PayTR'de mail callback sonrası gider
+    if (paymentMethod !== 'paytr') {
+      await sendOrderEmails({
+        orderNumber: createdOrder.order_number,
+        customerName,
+        customerEmail: customerEmail || null,
+        customerPhone,
+        packageTitle,
+        durationDays: effectiveDurationDays,
+        startDate,
+        estimatedEndDate: schedule.estimatedEndDate,
+        districtName,
+        neighborhoodName,
+        fullAddress,
+        grandTotal: Number(grandTotal),
+        orderNote: orderNote || null,
+      })
+    }
 
     return NextResponse.json({
       success: true,

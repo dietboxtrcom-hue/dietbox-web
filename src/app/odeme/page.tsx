@@ -567,9 +567,6 @@ export default function CheckoutPage() {
         }
       }
 
-      clearCart()
-      setCartItems([])
-
       if (paymentMethod === 'paytr') {
         setSubmittingMessage('PayTR güvenli 3D ödeme ekranına bağlanılıyor...')
         const combinedTitle = cartItems.map((i) => i.packageTitle).join(' + ')
@@ -593,17 +590,49 @@ export default function CheckoutPage() {
           setSubmitting(false)
           return
         }
+        clearCart()
         setPaytrIframeToken(payData.token)
         setSubmitting(false)
         return
       }
 
+      clearCart()
+      setCartItems([])
       setCompletedOrders(createdResults)
     } catch {
       alert('Bağlantı hatası oluştu.')
     } finally {
       setSubmitting(false)
     }
+  }
+
+  if (paytrIframeToken) {
+    return (
+      <main className="min-h-screen bg-slate-50 py-10 px-4">
+        <div className="max-w-2xl mx-auto bg-white rounded-3xl p-4 sm:p-6 border border-slate-200 shadow-2xl space-y-4">
+          <div className="flex items-center justify-between border-b border-slate-200 pb-3">
+            <strong className="text-sm font-extrabold text-slate-900">
+              PayTR Güvenli 3D Ödeme Ekranı
+            </strong>
+            <button
+              type="button"
+              onClick={() => {
+                setPaytrIframeToken(null)
+                setCartItems([])
+              }}
+              className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-500 hover:text-red-600 cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+          <iframe
+            src={`https://www.paytr.com/odeme/guvenli/${paytrIframeToken}`}
+            className="w-full h-[580px] rounded-xl border border-slate-200"
+            frameBorder="0"
+          />
+        </div>
+      </main>
+    )
   }
 
   if (completedOrders.length > 0) {
@@ -746,30 +775,6 @@ export default function CheckoutPage() {
             <p className="text-[11px] text-slate-400 leading-relaxed">
               İşleminiz güvenle tamamlanıyor. Lütfen bu sayfayı kapatmayın veya yenilemeyin.
             </p>
-          </div>
-        </div>
-      )}
-
-      {paytrIframeToken && (
-        <div className="fixed inset-0 bg-slate-950/75 z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl max-w-2xl w-full p-4 sm:p-6 shadow-2xl space-y-3">
-            <div className="flex items-center justify-between border-b border-slate-200 pb-3">
-              <strong className="text-sm font-extrabold text-slate-900">
-                PayTR Güvenli 3D Ödeme Ekranı
-              </strong>
-              <button
-                type="button"
-                onClick={() => setPaytrIframeToken(null)}
-                className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-500 hover:text-red-600 cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-            <iframe
-              src={`https://www.paytr.com/odeme/guvenli/${paytrIframeToken}`}
-              className="w-full h-[540px] rounded-xl border border-slate-200"
-              frameBorder="0"
-            />
           </div>
         </div>
       )}
