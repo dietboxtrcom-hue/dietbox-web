@@ -64,6 +64,8 @@ import {
   Tag,
   ChevronLeft,
   ChevronRight,
+  Archive,
+  ArchiveRestore,
 } from 'lucide-react'
 
 type AdminSection =
@@ -235,7 +237,6 @@ function buildAdminDeliveryCards(deliveries: any[]): AdminDeliveryCard[] {
 }
 
 export default function AdminDashboardPage() {
-  // Admin Güvenlik & Oturum State'i
   const [adminUser, setAdminUser] = useState<any | null>(null)
   const [loginEmail, setLoginEmail] = useState('')
   const [loginPassword, setLoginPassword] = useState('')
@@ -248,7 +249,6 @@ export default function AdminDashboardPage() {
   const [manualOrderOpen, setManualOrderOpen] = useState(false)
   const [detailOrder, setDetailOrder] = useState<any | null>(null)
 
-  // Veritabanı State'leri
   const [packages, setPackages] = useState<any[]>([])
   const [sliders, setSliders] = useState<any[]>([])
   const [cities, setCities] = useState<any[]>([])
@@ -292,16 +292,14 @@ export default function AdminDashboardPage() {
 
   const [orderNumberPrefix, setOrderNumberPrefix] = useState<string>('DB-')
 
-  // Modallar ve Form State'leri
   const [editingPkg, setEditingPkg] = useState<any | null>(null)
   const [editingSlide, setEditingSlide] = useState<any | null>(null)
   const [selectedCustomer, setSelectedCustomer] = useState<any | null>(null)
   const [logFilter, setLogFilter] = useState('')
 
-  // Siparişler Arama, Filtre, Sıralama & Sayfalama
   const [orderSearch, setOrderSearch] = useState('')
   const [orderStatusFilter, setOrderStatusFilter] = useState<
-    'all' | 'active' | 'pending_payment' | 'completed' | 'cancelled'
+    'all' | 'active' | 'pending_payment' | 'completed' | 'cancelled' | 'archived'
   >('all')
   const [orderSort, setOrderSort] = useState<
     'newest' | 'oldest' | 'end_date_asc' | 'start_date_desc'
@@ -309,7 +307,6 @@ export default function AdminDashboardPage() {
   const [orderPage, setOrderPage] = useState(1)
   const [orderPageSize, setOrderPageSize] = useState(25)
 
-  // Müşteriler Arama, Sıralama & Sayfalama
   const [customerSearch, setCustomerSearch] = useState('')
   const [customerSort, setCustomerSort] = useState<'spent_desc' | 'orders_desc' | 'name_asc'>(
     'spent_desc'
@@ -384,7 +381,6 @@ export default function AdminDashboardPage() {
     }
   }, [])
 
-  // Arama/filtre değişince 1. sayfaya dön
   useEffect(() => {
     setOrderPage(1)
   }, [orderSearch, orderStatusFilter, orderSort, orderPageSize])
@@ -500,11 +496,40 @@ export default function AdminDashboardPage() {
     }
   }
 
+  const nonArchivedOrders = useMemo(
+    () => orders.filter((o) => !o.is_archived),
+    [orders]
+  )
+
+  const handleToggleArchiveOrder = async (order: any) => {
+    const nextArchived = !order.is_archived
+    const msg = nextArchived
+      ? `${order.order_number} (${order.customer_name}) siparişini arşive kaldırmak istiyor musunuz?\nArşivlenen siparişler sevkiyat, ciro ve aktif listelerden gizlenir; istediğiniz zaman Arşiv sekmesinden geri alabilirsiniz.`
+      : `${order.order_number} (${order.customer_name}) siparişini arşivden çıkarıp eski durumuna geri almak istiyor musunuz?`
+    if (!confirm(msg)) return
+
+    const res = await fetch('/api/admin/operations', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        action: 'toggle_archive_order',
+        payload: { orderId: order.id, isArchived: nextArchived },
+      }),
+    })
+    if (res.ok) {
+      fetchAllData()
+    } else {
+      const data = await res.json().catch(() => ({}))
+      alert(data.error || 'Arşivleme işlemi yapılamadı.')
+    }
+  }
+
   const dailyDispatchList = useMemo(() => {
     return deliveries
       .filter(
         (d) =>
           d.delivery_date === selectedDate &&
+          !d.orders?.is_archived &&
           ['scheduled', 'preparing', 'delivered'].includes(d.status)
       )
       .sort((a, b) => {
@@ -520,18 +545,24 @@ export default function AdminDashboardPage() {
 
   const orderStatusCounts = useMemo(() => {
     return {
-      all: orders.length,
-      active: orders.filter((o) => o.status === 'active').length,
-      pending_payment: orders.filter((o) => o.status === 'pending_payment').length,
-      completed: orders.filter((o) => o.status === 'completed').length,
-      cancelled: orders.filter((o) => o.status === 'cancelled').length,
+      all: nonArchivedOrders.length,
+      active: nonArchivedOrders.filter((o) => o.status === 'active').length,
+      pending_payment: nonArchivedOrders.filter((o) => o.status === 'pending_payment').length,
+      completed: nonArchivedOrders.filter((o) => o.status === 'completed').length,
+      cancelled: nonArchivedOrders.filter((o) => o.status === 'cancelled').length,
+      archived: orders.filter((o) => Boolean(o.is_archived)).length,
     }
-  }, [orders])
+  }, [orders, nonArchivedOrders])
 
   const filteredAndSortedOrders = useMemo(() => {
     const q = orderSearch.trim().toLowerCase()
     const filtered = orders.filter((o) => {
-      if (orderStatusFilter !== 'all' && o.status !== orderStatusFilter) return false
+      if (orderStatusFilter === 'archived') {
+        if (!o.is_archived) return false
+      } else {
+        if (o.is_archived) return false
+        if (orderStatusFilter !== 'all' && o.status !== orderStatusFilter) return false
+      }
       if (!q) return true
       return (
         (o.order_number || '').toLowerCase().includes(q) ||
@@ -581,19 +612,19 @@ export default function AdminDashboardPage() {
   }, [filteredAndSortedOrders, orderPage, orderPageSize])
 
   const stats = useMemo(() => {
-    const totalRevenue = orders.reduce((s, o) => s + Number(o.grand_total || 0), 0)
-    const activeOrdersCount = orders.filter((o) => o.status === 'active').length
+    const totalRevenue = nonArchivedOrders.reduce((s, o) => s + Number(o.grand_total || 0), 0)
+    const activeOrdersCount = nonArchivedOrders.filter((o) => o.status === 'active').length
     const todayPackages = dailyDispatchList.reduce((s, d) => s + Number(d.package_quantity || 1), 0)
 
     const today = new Date()
-    const expiringSoon = orders.filter((o) => {
+    const expiringSoon = nonArchivedOrders.filter((o) => {
       if (!o.estimated_end_date || o.status !== 'active') return false
       const diff = differenceInCalendarDays(parseISO(o.estimated_end_date), today)
       return diff >= 0 && diff <= 3
     })
 
     const customerMap = new Map<string, any>()
-    orders.forEach((o) => {
+    nonArchivedOrders.forEach((o) => {
       const key = (o.customer_email || o.customer_phone || o.customer_name || '').toLowerCase()
       if (!key) return
       if (!customerMap.has(key)) {
@@ -646,7 +677,7 @@ export default function AdminDashboardPage() {
       expiringSoon,
       customers: Array.from(customerMap.values()),
     }
-  }, [orders, profiles, dailyDispatchList])
+  }, [nonArchivedOrders, profiles, dailyDispatchList])
 
   const filteredAndSortedCustomers = useMemo(() => {
     const q = customerSearch.trim().toLowerCase()
@@ -823,7 +854,7 @@ export default function AdminDashboardPage() {
     { id: 'dashboard', label: 'Gösterge Paneli', icon: LayoutDashboard },
     { id: 'dispatch', label: 'Günlük Sevkiyat & Excel', icon: Truck, badge: dailyDispatchList.length },
     { id: 'member_board', label: 'Üye Takip Panosu', icon: ClipboardList, badge: stats.activeOrdersCount },
-    { id: 'orders', label: 'Siparişler & Dondurma', icon: ShoppingBag, badge: orders.length },
+    { id: 'orders', label: 'Siparişler & Dondurma', icon: ShoppingBag, badge: nonArchivedOrders.length },
     { id: 'calendar', label: 'Tatil & Kota Kapatma', icon: CalendarOff },
     { id: 'locations', label: 'İl / İlçe / Mahalle Lojistik', icon: MapPin, badge: neighborhoods.length },
     { id: 'products', label: 'Ürünler & Paket Fiyatları', icon: Package, badge: packages.length },
@@ -1052,7 +1083,7 @@ export default function AdminDashboardPage() {
               <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
               {loading
                 ? 'Veriler yükleniyor...'
-                : `${packages.length} Paket • ${orders.length} Sipariş • ${stats.customers.length} Müşteri`}
+                : `${packages.length} Paket • ${nonArchivedOrders.length} Sipariş • ${stats.customers.length} Müşteri`}
             </span>
           </div>
         </header>
@@ -1068,7 +1099,7 @@ export default function AdminDashboardPage() {
                     {formatTRY(stats.totalRevenue)}
                   </p>
                   <span className="text-xs text-emerald-600 font-semibold">
-                    {orders.length} Toplam Sipariş
+                    {nonArchivedOrders.length} Toplam Sipariş
                   </span>
                 </div>
 
@@ -1119,7 +1150,7 @@ export default function AdminDashboardPage() {
                   </button>
                 </div>
                 <div className="divide-y divide-slate-100 text-xs">
-                  {orders
+                  {nonArchivedOrders
                     .filter((o) => o.status === 'active' || o.status === 'pending_payment')
                     .slice(0, 15)
                     .map((o) => (
@@ -1151,8 +1182,8 @@ export default function AdminDashboardPage() {
           {/* 1.5 ÜYE TAKİP PANOSU */}
           {activeSection === 'member_board' && (
             <MemberTrackingBoard
-              orders={orders}
-              deliveries={deliveries}
+              orders={nonArchivedOrders}
+              deliveries={deliveries.filter((d) => !d.orders?.is_archived)}
               packages={packages}
               onOpenManualOrder={() => setManualOrderOpen(true)}
               onRefresh={fetchAllData}
@@ -1553,17 +1584,21 @@ export default function AdminDashboardPage() {
             </div>
           )}
 
-          {/* 5. SİPARİŞLER & DONDURMA (FİLTRE + ARAMA + SAYFALAMA) */}
+          {/* 5. SİPARİŞLER & DONDURMA (FİLTRE + ARŞİV + ARAMA + SAYFALAMA) */}
           {activeSection === 'orders' && (
             <div className="bg-white rounded-2xl p-6 border border-slate-200 shadow-sm space-y-5">
               <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-slate-100 pb-4">
                 <div>
                   <h2 className="text-lg font-extrabold text-slate-900">
                     Tüm Siparişler ve Teslimat Günü Dondurma ({filteredAndSortedOrders.length}
-                    {filteredAndSortedOrders.length !== orders.length ? ` / ${orders.length}` : ''})
+                    {orderStatusFilter !== 'archived' &&
+                    filteredAndSortedOrders.length !== nonArchivedOrders.length
+                      ? ` / ${nonArchivedOrders.length}`
+                      : ''}
+                    )
                   </h2>
                   <p className="text-xs text-slate-500">
-                    Durum filtresi, arama ve sayfalama ile tüm siparişlere anında ulaşabilirsiniz.
+                    Durum filtresi, arama, sayfalama ve geri alınabilir arşivleme ile tüm siparişleri yönetebilirsiniz.
                   </p>
                 </div>
 
@@ -1612,7 +1647,7 @@ export default function AdminDashboardPage() {
                 </div>
               </div>
 
-              {/* HIZLI DURUM FİLTRE BUTONLARI */}
+              {/* HIZLI DURUM FİLTRE BUTONLARI + ARŞİV */}
               <div className="flex flex-wrap items-center gap-2">
                 {[
                   { key: 'all', label: `Tümü (${orderStatusCounts.all})` },
@@ -1623,6 +1658,7 @@ export default function AdminDashboardPage() {
                   },
                   { key: 'completed', label: `Tamamlandı (${orderStatusCounts.completed})` },
                   { key: 'cancelled', label: `İptal (${orderStatusCounts.cancelled})` },
+                  { key: 'archived', label: `Arşiv (${orderStatusCounts.archived})` },
                 ].map((tab) => (
                   <button
                     key={tab.key}
@@ -1630,7 +1666,9 @@ export default function AdminDashboardPage() {
                     onClick={() => setOrderStatusFilter(tab.key as any)}
                     className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer ${
                       orderStatusFilter === tab.key
-                        ? 'bg-emerald-600 text-white shadow-sm'
+                        ? tab.key === 'archived'
+                          ? 'bg-slate-800 text-white shadow-sm'
+                          : 'bg-emerald-600 text-white shadow-sm'
                         : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
                     }`}
                   >
@@ -1649,7 +1687,9 @@ export default function AdminDashboardPage() {
                     <div
                       key={order.id}
                       className={`border rounded-2xl p-4 space-y-3 ${
-                        isPendingPayment
+                        order.is_archived
+                          ? 'border-slate-300 bg-slate-50/70'
+                          : isPendingPayment
                           ? 'border-amber-300 bg-amber-50/30'
                           : 'border-slate-200 bg-white'
                       }`}
@@ -1677,6 +1717,11 @@ export default function AdminDashboardPage() {
                                 Tamamlandı
                               </span>
                             )}
+                            {order.is_archived && (
+                              <span className="bg-slate-800 text-white text-[10px] font-extrabold px-2.5 py-0.5 rounded-full">
+                                Arşivde
+                              </span>
+                            )}
                             {Number(order.balance_due || 0) > 0 && (
                               <span className="bg-red-100 text-red-700 text-[10px] font-extrabold px-2 py-0.5 rounded-full">
                                 Bakiye: {formatTRY(order.balance_due)}
@@ -1699,7 +1744,7 @@ export default function AdminDashboardPage() {
                             {formatTRY(order.grand_total)}
                           </span>
 
-                          {isPendingPayment && (
+                          {isPendingPayment && !order.is_archived && (
                             <button
                               type="button"
                               onClick={async () => {
@@ -1739,12 +1784,35 @@ export default function AdminDashboardPage() {
                             <Eye className="w-3.5 h-3.5" />
                             Detay &amp; Notlar
                           </button>
+
                           <button
                             onClick={() => setExpandedOrderId(isExpanded ? null : order.id)}
                             className="bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold px-3.5 py-2 rounded-xl flex items-center gap-1.5 cursor-pointer"
                           >
                             <Snowflake className="w-3.5 h-3.5 text-blue-600" />
                             {isExpanded ? 'Takvimi Gizle' : 'Takvim / Dondur'}
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => handleToggleArchiveOrder(order)}
+                            className={`text-xs font-bold px-3.5 py-2 rounded-xl inline-flex items-center gap-1.5 cursor-pointer transition ${
+                              order.is_archived
+                                ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
+                                : 'bg-slate-100 hover:bg-red-50 text-slate-600 hover:text-red-700'
+                            }`}
+                          >
+                            {order.is_archived ? (
+                              <>
+                                <ArchiveRestore className="w-3.5 h-3.5" />
+                                Arşivden Çıkar
+                              </>
+                            ) : (
+                              <>
+                                <Archive className="w-3.5 h-3.5" />
+                                Arşivle
+                              </>
+                            )}
                           </button>
                         </div>
                       </div>
@@ -2019,7 +2087,6 @@ export default function AdminDashboardPage() {
                   </table>
                 </div>
 
-                {/* MÜŞTERİLER SAYFALAMA ÇUBUĞU */}
                 {totalCustomerPages > 1 && (
                   <div className="flex flex-wrap items-center justify-between gap-3 pt-4 border-t border-slate-100 text-xs">
                     <span className="text-slate-500 font-semibold">
@@ -4688,7 +4755,7 @@ export default function AdminDashboardPage() {
             <div className="space-y-2.5">
               <h4 className="font-extrabold text-slate-900 text-sm">Sipariş Geçmişi</h4>
               <div className="divide-y divide-slate-100 border border-slate-200 rounded-2xl overflow-hidden text-xs">
-                {orders
+                {nonArchivedOrders
                   .filter(
                     (o) =>
                       (selectedCustomer.phone &&
@@ -4716,7 +4783,7 @@ export default function AdminDashboardPage() {
                       </strong>
                     </div>
                   ))}
-                {orders.filter(
+                {nonArchivedOrders.filter(
                   (o) =>
                     (selectedCustomer.phone &&
                       selectedCustomer.phone !== '-' &&

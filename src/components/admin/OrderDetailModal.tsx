@@ -13,6 +13,7 @@ import {
   MessageSquare,
   ExternalLink,
   Package,
+  Activity,
 } from 'lucide-react'
 
 interface Props {
@@ -27,6 +28,21 @@ function formatDateTR(dateStr?: string | null): string {
   if (!dateStr) return '-'
   try {
     return format(parseISO(String(dateStr).slice(0, 10)), 'dd.MM.yyyy')
+  } catch {
+    return String(dateStr)
+  }
+}
+
+function formatDateTimeTR(dateStr?: string | null): string {
+  if (!dateStr) return '-'
+  try {
+    return new Date(dateStr).toLocaleString('tr-TR', {
+      day: '2-digit',
+      month: '2-digit',
+      year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+    })
   } catch {
     return String(dateStr)
   }
@@ -57,6 +73,13 @@ export default function OrderDetailModal({
   const tempAddressEntries = Object.entries(
     (order.temp_address_changes || {}) as Record<string, string>
   ).sort(([a], [b]) => a.localeCompare(b))
+
+  const heightVal = Number(order.height_cm || 0)
+  const weightVal = Number(order.weight_kg || 0)
+  const bmiVal =
+    heightVal > 0 && weightVal > 0
+      ? (weightVal / ((heightVal / 100) * (heightVal / 100))).toFixed(1)
+      : null
 
   const fetchNotes = async () => {
     const res = await fetch('/api/admin/operations', {
@@ -151,7 +174,7 @@ export default function OrderDetailModal({
             </div>
             <p className="text-xs text-slate-500 mt-1">
               {order.customer_phone} • {order.customer_email || 'E-posta yok'} • Oluşturulma:{' '}
-              {formatDateTR(order.created_at)}
+              <strong className="text-slate-800">{formatDateTimeTR(order.created_at)}</strong>
             </p>
           </div>
           <button
@@ -275,6 +298,32 @@ export default function OrderDetailModal({
               </div>
             ) : (
               <p className="text-slate-500">Fatura adresi teslimat adresi ile aynı.</p>
+            )}
+          </div>
+        </div>
+
+        {/* DİYETİSYEN ÖLÇÜM KARTI (BOY / KİLO / VKİ / KALORİ) */}
+        <div className="bg-sky-50/70 border border-sky-200 rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3 text-xs">
+          <div className="flex items-center gap-2 font-extrabold text-sky-950">
+            <Activity className="w-4 h-4 text-sky-600" />
+            Üye Ölçüm &amp; Diyetisyen Bilgileri:
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="bg-white border border-sky-200 px-3 py-1 rounded-lg font-bold text-slate-800">
+              Boy: {heightVal > 0 ? `${heightVal} cm` : '-'}
+            </span>
+            <span className="bg-white border border-sky-200 px-3 py-1 rounded-lg font-bold text-slate-800">
+              Kilo: {weightVal > 0 ? `${weightVal} kg` : '-'}
+            </span>
+            {bmiVal && (
+              <span className="bg-white border border-sky-200 px-3 py-1 rounded-lg font-bold text-emerald-700">
+                VKİ: {bmiVal}
+              </span>
+            )}
+            {order.dietitian_note && (
+              <span className="bg-emerald-600 text-white px-3 py-1 rounded-lg font-bold">
+                Diyetisyen / Kalori: {order.dietitian_note}
+              </span>
             )}
           </div>
         </div>

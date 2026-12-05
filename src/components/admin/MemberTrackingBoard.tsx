@@ -75,6 +75,24 @@ function hasFixedDaysInTitle(title: string): boolean {
   return /\b\d+\s*(günlük|gunluk|gün|gun)\b/i.test(String(title || ''))
 }
 
+function isSpecialTabOrder(o: any): boolean {
+  if (o.status !== 'active') return false
+  if (String(o.order_number || '').startsWith('WP-BAK-')) return false
+  if (Array.isArray(o.excluded_weekdays) && o.excluded_weekdays.length > 0) return true
+  if (o.temp_address_changes && Object.keys(o.temp_address_changes).length > 0) return true
+
+  const note = String(o.special_ops_note || '').toLocaleLowerCase('tr-TR').trim()
+  if (!note) return false
+  return (
+    note.includes('juice') ||
+    note.includes('telafi') ||
+    note.includes('cuma 3 paket') ||
+    note.includes('belirli gün') ||
+    note.includes('yemek paketi alacak') ||
+    note.includes('çevirdi')
+  )
+}
+
 export default function MemberTrackingBoard({
   orders,
   deliveries,
@@ -88,7 +106,6 @@ export default function MemberTrackingBoard({
   const [editingOrder, setEditingOrder] = useState<any | null>(null)
   const [savingEdit, setSavingEdit] = useState(false)
 
-  // Düzenle Modalı Ek Araçları: Paket Çevirme & 1 Günlük Adres Değişikliği
   const [showConvertPackage, setShowConvertPackage] = useState(false)
   const [convertTargetPkg, setConvertTargetPkg] = useState('')
   const [convertDays, setConvertDays] = useState('')
@@ -138,14 +155,15 @@ export default function MemberTrackingBoard({
   const counts = useMemo(() => {
     return {
       ending: enrichedOrders.filter((o) => o.status === 'active' && o.daysUntilEnd >= -1).length,
-      starting: enrichedOrders.filter((o) => o.start_date && o.start_date >= todayStr).length,
-      frozen: enrichedOrders.filter((o) => o.frozenCount > 0 || o.status === 'frozen').length,
-      special: enrichedOrders.filter(
+      starting: enrichedOrders.filter(
         (o) =>
-          (o.special_ops_note && o.special_ops_note.trim()) ||
-          (Array.isArray(o.excluded_weekdays) && o.excluded_weekdays.length > 0) ||
-          (o.temp_address_changes && Object.keys(o.temp_address_changes).length > 0)
+          o.status === 'active' &&
+          !String(o.order_number || '').startsWith('WP-BAK-') &&
+          o.start_date &&
+          o.start_date >= todayStr
       ).length,
+      frozen: enrichedOrders.filter((o) => o.status === 'frozen').length,
+      special: enrichedOrders.filter((o) => isSpecialTabOrder(o)).length,
       balances: enrichedOrders.filter((o) => Number(o.balance_due || 0) > 0).length,
       totalBalanceAmount: enrichedOrders.reduce((s, o) => s + Number(o.balance_due || 0), 0),
     }
@@ -157,16 +175,17 @@ export default function MemberTrackingBoard({
     if (tab === 'ending') {
       list = list.filter((o) => o.status === 'active' && o.daysUntilEnd >= -1)
     } else if (tab === 'starting') {
-      list = list.filter((o) => o.start_date && o.start_date >= todayStr)
-    } else if (tab === 'frozen') {
-      list = list.filter((o) => o.frozenCount > 0 || o.status === 'frozen')
-    } else if (tab === 'special') {
       list = list.filter(
         (o) =>
-          (o.special_ops_note && o.special_ops_note.trim()) ||
-          (Array.isArray(o.excluded_weekdays) && o.excluded_weekdays.length > 0) ||
-          (o.temp_address_changes && Object.keys(o.temp_address_changes).length > 0)
+          o.status === 'active' &&
+          !String(o.order_number || '').startsWith('WP-BAK-') &&
+          o.start_date &&
+          o.start_date >= todayStr
       )
+    } else if (tab === 'frozen') {
+      list = list.filter((o) => o.status === 'frozen')
+    } else if (tab === 'special') {
+      list = list.filter((o) => isSpecialTabOrder(o))
     } else if (tab === 'balances') {
       list = list.filter((o) => Number(o.balance_due || 0) > 0)
     }
@@ -197,7 +216,6 @@ export default function MemberTrackingBoard({
       )
     }
 
-    // Bitiş Takibi sekmesinde paketi en erken bitecekler üstte, diğer sekmelerde yeni sipariş üstte
     if (tab === 'ending') {
       list.sort((a, b) => {
         if (a.daysUntilEnd !== b.daysUntilEnd) {
@@ -343,7 +361,7 @@ export default function MemberTrackingBoard({
         {[
           { id: 'ending', label: 'Bitiş Takibi (Aktif)', count: counts.ending, icon: CalendarClock },
           { id: 'starting', label: 'Yeni Başlayacaklar', count: counts.starting, icon: Sparkles },
-          { id: 'frozen', label: 'Donduranlar', count: counts.frozen, icon: Snowflake },
+          { id: 'frozen', label: 'Donduranlar (Kalıcı)', count: counts.frozen, icon: Snowflake },
           { id: 'special', label: 'Juice / Telafi / Özel', count: counts.special, icon: AlertTriangle },
           {
             id: 'balances',
@@ -478,12 +496,12 @@ export default function MemberTrackingBoard({
                           {formatDateTR(o.estimated_end_date)}
                         </span>
                       </span>
-                      {o.daysUntilEnd === 1 && (
+                      {o.status === 'active' && o.daysUntilEnd === 1 && (
                         <span className="bg-red-100 text-red-700 border border-red-200 text-[10px] font-black px-2 py-0.5 rounded-full">
                           Yarın Son
                         </span>
                       )}
-                      {o.daysUntilEnd === 0 && (
+                      {o.status === 'active' && o.daysUntilEnd === 0 && (
                         <span className="bg-red-600 text-white text-[10px] font-black px-2 py-0.5 rounded-full">
                           Bugün Son
                         </span>
@@ -610,7 +628,6 @@ export default function MemberTrackingBoard({
               </button>
             </div>
 
-            {/* HIZLI İŞLEM BUTONLARI: PAKET ÇEVİR & 1 GÜNLÜK ADRES */}
             <div className="flex flex-wrap gap-2">
               <button
                 type="button"
@@ -639,7 +656,6 @@ export default function MemberTrackingBoard({
               </button>
             </div>
 
-            {/* PAKET ÇEVİRME KUTUSU (GÜN SAYISI SEÇİMLİ) */}
             {showConvertPackage && (
               <div className="bg-purple-50/70 border border-purple-200 rounded-2xl p-4 space-y-3">
                 <span className="block text-xs font-extrabold text-purple-950">
@@ -705,7 +721,6 @@ export default function MemberTrackingBoard({
               </div>
             )}
 
-            {/* 1 GÜNLÜK TARİHLİ ADRES DEĞİŞİKLİĞİ KUTUSU */}
             {showTempAddress && (
               <div className="bg-indigo-50/70 border border-indigo-200 rounded-2xl p-4 space-y-3">
                 <span className="block text-xs font-extrabold text-indigo-950">

@@ -25,7 +25,7 @@ export function getShortPackageName(rawTitle: string): string {
 
 function is21DayDetoxPackage(order: any): boolean {
   const title = String(order?.package_title || '').toLocaleLowerCase('tr-TR')
-  const has21 = /(^|\s|\()21(\s|günlük|gunluk|$|\))/.test(title) || Number(order?.duration_days) === 21
+  const has21 = /(^|\s|\()21(\s\vert{}günlük\vert{}gunluk\vert{}$\vert{}\))/.test(title) || Number(order?.duration_days) === 21
   if (!has21) return false
   return (
     title.includes('detoks') ||
@@ -35,50 +35,64 @@ function is21DayDetoxPackage(order: any): boolean {
   )
 }
 
-function get21DayPhaseLabel(item: any, selectedDate: string, allDeliveries: any[] = []): string {
+function getMondayOfWeek(d: Date): Date {
+  const copy = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()))
+  const day = copy.getUTCDay() // 0=Paz, 1=Pzt..6=Cmt
+  const diff = day === 0 ? -6 : 1 - day
+  copy.setUTCDate(copy.getUTCDate() + diff)
+  return copy
+}
+
+function get21DayPhaseInfo(
+  item: any,
+  selectedDate: string
+): { rank: number; label: string } {
   const order = item?.orders || {}
-  if (!is21DayDetoxPackage(order)) return ''
+  if (!is21DayDetoxPackage(order) || !order.start_date || !selectedDate) {
+    return { rank: 0, label: '' }
+  }
 
-  const qty = Number(item?.package_quantity || 1)
-  const orderDeliveries = (allDeliveries || [])
-    .filter(
-      (d) =>
-        d.order_id === order.id &&
-        ['scheduled', 'preparing', 'delivered'].includes(d.status)
-    )
-    .sort((a, b) => String(a.delivery_date || '').localeCompare(String(b.delivery_date || '')))
+  const start = parseISO(String(order.start_date).slice(0, 10))
+  const target = parseISO(String(selectedDate).slice(0, 10))
+  const end = order.estimated_end_date
+    ? parseISO(String(order.estimated_end_date).slice(0, 10))
+    : null
 
-  let startDay = 1
-  let endDay = qty
+  const combinedNotes = `${order.special_ops_note || ''} ${order.order_note || ''}`.toLocaleLowerCase('tr-TR')
+  const skipJuice = combinedNotes.includes('juice yerine yemek')
 
-  if (orderDeliveries.length > 0) {
-    let prevDays = 0
-    for (const d of orderDeliveries) {
-      if (d.id === item.id || d.delivery_date === selectedDate) {
-        startDay = prevDays + 1
-        endDay = prevDays + Number(d.package_quantity || 1)
-        break
+  // Juice günleri kontrolü:
+  // Bitiş Pazartesi ise -> önceki Cumartesi-Pazar juice, Pazartesi 3. Hafta yemek.
+  // Diğer günlerde -> bitişe 0 veya 1 gün kala (son 2 gün) juice.
+  if (end && !skipJuice) {
+    const endDow = end.getDay() // 0=Paz, 1=Pzt..6=Cmt
+    const daysToEnd = differenceInCalendarDays(end, target)
+    if (endDow === 1) {
+      if (daysToEnd === 2 || daysToEnd === 1) {
+        return { rank: 4, label: 'JUİCE' }
       }
-      if (d.delivery_date < selectedDate) {
-        prevDays += Number(d.package_quantity || 1)
-      }
-    }
-  } else if (order.start_date) {
-    try {
-      const diff = differenceInCalendarDays(parseISO(selectedDate), parseISO(order.start_date)) + 1
-      startDay = Math.max(1, diff)
-      endDay = startDay + qty - 1
-    } catch {
-      startDay = 1
-      endDay = qty
+    } else if (daysToEnd >= 0 && daysToEnd <= 1) {
+      return { rank: 4, label: 'JUİCE' }
     }
   }
 
-  if (startDay >= 20) return 'JUİCE'
-  if (endDay >= 20) return '3. HAFTA + JUİCE'
-  if (startDay <= 7) return '1. HAFTA'
-  if (startDay <= 14) return '2. HAFTA'
-  return '3. HAFTA'
+  // Hafta hesabı (Pazartesi bazlı):
+  // Pzt(1), Sal(2), Çar(3) başlangıç -> o hafta 1. Hafta, sonraki Pzt 2. Hafta, sonraki Pzt 3. Hafta
+  // Per(4), Cum(5), Cmt(6), Paz(0) başlangıç -> o hafta 3. Hafta, sonraki Pzt 1. Hafta, sonraki Pzt 2. Hafta
+  const startDow = start.getDay() // 0=Paz, 1=Pzt..6=Cmt
+  const startMon = getMondayOfWeek(start)
+  const targetMon = getMondayOfWeek(target)
+  const weeksDiff = Math.round((targetMon.getTime() - startMon.getTime()) / (7 * 86400000))
+
+  const isMonToWedStart = startDow >= 1 && startDow <= 3
+  let weekNum = 1
+  if (isMonToWedStart) {
+    weekNum = Math.min(3, Math.max(1, weeksDiff + 1))
+  } else {
+    weekNum = weeksDiff <= 0 ? 3 : Math.min(3, weeksDiff)
+  }
+
+  return { rank: weekNum, label: `${weekNum}. HAFTA` }
 }
 
 export function extractCustomizationNote(order: any, deliveryNote?: string | null): string {
@@ -147,7 +161,7 @@ function getCustomerGroupKey(order: any): string {
 export async function exportStyledDispatchExcel(
   dailyDispatchList: any[],
   selectedDate: string,
-  allDeliveries: any[] = []
+  _allDeliveries: any[] = []
 ) {
   if (!dailyDispatchList || dailyDispatchList.length === 0) {
     alert('Seçilen tarihte sevkiyat bulunmuyor.')
@@ -166,19 +180,28 @@ export async function exportStyledDispatchExcel(
     items.sort((a, b) => {
       const pkgA = getShortPackageName(a.orders?.package_title || '')
       const pkgB = getShortPackageName(b.orders?.package_title || '')
-      return pkgA.localeCompare(pkgB, 'tr')
+      const cmp = pkgA.localeCompare(pkgB, 'tr')
+      if (cmp !== 0) return cmp
+      return get21DayPhaseInfo(a, selectedDate).rank - get21DayPhaseInfo(b, selectedDate).rank
     })
     return items
   })
 
   groupedEntries.sort((groupA, groupB) => {
-    const pkgA = getShortPackageName(groupA[0]?.orders?.package_title || '')
-    const pkgB = getShortPackageName(groupB[0]?.orders?.package_title || '')
+    const firstA = groupA[0]
+    const firstB = groupB[0]
+    const pkgA = getShortPackageName(firstA?.orders?.package_title || '')
+    const pkgB = getShortPackageName(firstB?.orders?.package_title || '')
     const cmpPkg = pkgA.localeCompare(pkgB, 'tr')
     if (cmpPkg !== 0) return cmpPkg
 
-    const nameA = groupA[0]?.orders?.customer_name || ''
-    const nameB = groupB[0]?.orders?.customer_name || ''
+    // 21 Günlük paketlerde 1. Hafta -> 2. Hafta -> 3. Hafta -> Juice sıralaması
+    const rankA = get21DayPhaseInfo(firstA, selectedDate).rank
+    const rankB = get21DayPhaseInfo(firstB, selectedDate).rank
+    if (rankA !== rankB) return rankA - rankB
+
+    const nameA = firstA?.orders?.customer_name || ''
+    const nameB = firstB?.orders?.customer_name || ''
     return nameA.localeCompare(nameB, 'tr')
   })
 
@@ -267,7 +290,7 @@ export async function exportStyledDispatchExcel(
   sorted.forEach((item) => {
     const order = item.orders || {}
     const shortPkg = getShortPackageName(order.package_title || '')
-    const phaseLabel = get21DayPhaseLabel(item, selectedDate, allDeliveries)
+    const phaseLabel = get21DayPhaseInfo(item, selectedDate).label
     const displayPkg = phaseLabel ? `${shortPkg} (${phaseLabel})` : shortPkg
 
     const qty = Number(item.package_quantity || 1)
