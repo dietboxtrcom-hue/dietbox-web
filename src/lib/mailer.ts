@@ -2,26 +2,55 @@
 import nodemailer from 'nodemailer'
 import { createAdminClient } from '@/lib/supabase/server'
 
-function createTransporter() {
-  const user = process.env.GMAIL_USER
-  const pass = process.env.GMAIL_APP_PASSWORD
+function createMailClient() {
+  const smtpHost = process.env.SMTP_HOST?.trim()
+  const smtpUser = process.env.SMTP_USER?.trim()
+  const smtpPass = process.env.SMTP_PASS?.trim()
 
-  if (!user || !pass || pass.includes('buraya')) {
+  if (smtpHost && smtpUser && smtpPass) {
+    const port = Number(process.env.SMTP_PORT || 465)
+    const secure =
+      process.env.SMTP_SECURE !== undefined
+        ? process.env.SMTP_SECURE === 'true'
+        : port === 465
+
+    return {
+      transporter: nodemailer.createTransport({
+        host: smtpHost,
+        port,
+        secure,
+        auth: {
+          user: smtpUser,
+          pass: smtpPass,
+        },
+      }),
+      from: process.env.SMTP_FROM?.trim() || `"DietBox Türkiye" <${smtpUser}>`,
+    }
+  }
+
+  // Yedek: Gmail App Password
+  const gmailUser = process.env.GMAIL_USER?.trim()
+  const gmailPass = process.env.GMAIL_APP_PASSWORD?.trim()
+
+  if (!gmailUser || !gmailPass || gmailPass.includes('buraya')) {
     return null
   }
 
-  return nodemailer.createTransport({
-    service: 'gmail',
-    auth: {
-      user,
-      pass,
-    },
-  })
+  return {
+    transporter: nodemailer.createTransport({
+      service: 'gmail',
+      auth: {
+        user: gmailUser,
+        pass: gmailPass,
+      },
+    }),
+    from: `"DietBox Türkiye" <${gmailUser}>`,
+  }
 }
 
 async function getBrandLogoUrl(): Promise<string> {
   const baseUrl = (
-    process.env.NEXT_PUBLIC_SITE_URL || 'https://dietbox-web.vercel.app'
+    process.env.NEXT_PUBLIC_SITE_URL || 'https://www.dietboxtr.com'
   ).replace(/\/$/, '')
 
   try {
@@ -33,7 +62,7 @@ async function getBrandLogoUrl(): Promise<string> {
       .single()
 
     const rawLogo = String(data?.value?.logo_url || '').trim()
-    if (rawLogo) {
+    if (rawLogo && !rawLogo.endsWith('/images/logo.png')) {
       if (rawLogo.startsWith('http://') || rawLogo.startsWith('https://')) {
         return rawLogo
       }
@@ -89,20 +118,29 @@ async function wrapEmailLayout(title: string, contentHtml: string) {
 
 async function sendSafeMail(to: string, subject: string, html: string) {
   try {
-    const transporter = createTransporter()
-    if (!transporter || !to) return false
+    const client = createMailClient()
+    if (!client || !to) return false
 
-    await transporter.sendMail({
-      from: `"DietBox Türkiye" <${process.env.GMAIL_USER}>`,
+    await client.transporter.sendMail({
+      from: client.from,
       to,
       subject,
       html,
     })
     return true
   } catch (err) {
-    console.error('Gmail SMTP gönderim hatası:', err)
+    console.error('SMTP gönderim hatası:', err)
     return false
   }
+}
+
+function getAdminNotificationEmail() {
+  return (
+    process.env.ADMIN_NOTIFICATION_EMAIL ||
+    process.env.SMTP_USER ||
+    process.env.GMAIL_USER ||
+    ''
+  )
 }
 
 // 1. YENİ SİPARİŞ ÇİFT TARAFLI MAİL (Müşteriye + Admine)
@@ -121,7 +159,7 @@ export async function sendOrderEmails(order: {
   grandTotal: number
   orderNote?: string | null
 }) {
-  const adminEmail = process.env.ADMIN_NOTIFICATION_EMAIL || process.env.GMAIL_USER || ''
+  const adminEmail = getAdminNotificationEmail()
   const formattedTotal = new Intl.NumberFormat('tr-TR', {
     style: 'currency',
     currency: 'TRY',
@@ -176,7 +214,7 @@ export async function sendFreezeEmails(info: {
   frozenDate: string
   newEndDate: string
 }) {
-  const adminEmail = process.env.ADMIN_NOTIFICATION_EMAIL || process.env.GMAIL_USER || ''
+  const adminEmail = getAdminNotificationEmail()
 
   const bodyHtml = `
     <p><strong>${info.orderNumber}</strong> numaralı sipariş için teslimat dondurma işlemi gerçekleştirilmiştir:</p>
@@ -215,7 +253,7 @@ export async function sendWelcomeEmails(user: {
   email: string
   phone?: string
 }) {
-  const adminEmail = process.env.ADMIN_NOTIFICATION_EMAIL || process.env.GMAIL_USER || ''
+  const adminEmail = getAdminNotificationEmail()
 
   const customerHtml = await wrapEmailLayout(
     'DietBox Ailesine Hoş Geldiniz!',
