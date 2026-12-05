@@ -25,17 +25,17 @@ export function getShortPackageName(rawTitle: string): string {
     return '21 Günlük'
   }
 
-  // 2) Protein+ / Fit Paket -> tek grupta birleştir ("PROTEİN+ /" hatasını bitirir)
+  // 2) Protein+ / Fit Paket -> tek grupta birleştir
   if (lower.startsWith('protein+')) {
     return 'Protein+'
   }
 
-  // 3) Zayıflama ve Dengeli -> "ZAYIFLAMA VE" kesilmesini bitirir
+  // 3) Zayıflama ve Dengeli
   if (lower.startsWith('zayıflama') || lower.startsWith('zayiflama')) {
     return 'Zayıflama ve Dengeli'
   }
 
-  // 4) Hamile / Emziren Anne -> "HAMİLE /" kesilmesini bitirir
+  // 4) Hamile / Emziren Anne
   if (lower.includes('hamile') || lower.includes('emziren')) {
     return 'Hamile / Emziren Anne'
   }
@@ -56,7 +56,6 @@ export function getShortPackageName(rawTitle: string): string {
 function is21DayDetoxPackage(order: any): boolean {
   const title = String(order?.package_title || '').toLocaleLowerCase('tr-TR')
 
-  // IF, Protein+, Sporcu, Ofis, Keto, Vejetaryen, Anne, Zayıflama paketleri 21 gün olsa bile 21 Günlük Detoks değildir
   const nonDetox21 =
     title.includes('fasting') ||
     title.includes('aralıklı') ||
@@ -84,8 +83,14 @@ function is21DayDetoxPackage(order: any): boolean {
   )
 }
 
-function getMondayOfWeek(d: Date): Date {
-  const copy = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()))
+// Saat dilimi kaymasını önlemek için YYYY-MM-DD metnini doğrudan UTC 00:00 olarak okur
+function parseYMDToUTC(dateStr: string): Date {
+  const [y, m, d] = String(dateStr).slice(0, 10).split('-').map(Number)
+  return new Date(Date.UTC(y, (m || 1) - 1, d || 1))
+}
+
+function getMondayOfWeekUTC(d: Date): Date {
+  const copy = new Date(d.getTime())
   const day = copy.getUTCDay() // 0=Paz, 1=Pzt..6=Cmt
   const diff = day === 0 ? -6 : 1 - day
   copy.setUTCDate(copy.getUTCDate() + diff)
@@ -101,11 +106,9 @@ function get21DayPhaseInfo(
     return { rank: 0, label: '' }
   }
 
-  const start = parseISO(String(order.start_date).slice(0, 10))
-  const target = parseISO(String(selectedDate).slice(0, 10))
-  const end = order.estimated_end_date
-    ? parseISO(String(order.estimated_end_date).slice(0, 10))
-    : null
+  const start = parseYMDToUTC(order.start_date)
+  const target = parseYMDToUTC(selectedDate)
+  const end = order.estimated_end_date ? parseYMDToUTC(order.estimated_end_date) : null
 
   const combinedNotes = `${order.special_ops_note || ''} ${order.order_note || ''}`.toLocaleLowerCase('tr-TR')
   const skipJuice = combinedNotes.includes('juice yerine yemek')
@@ -114,8 +117,8 @@ function get21DayPhaseInfo(
   // Bitiş Pazartesi ise -> önceki Cumartesi-Pazar juice, Pazartesi 3. Hafta yemek.
   // Diğer günlerde -> bitişe 0 veya 1 gün kala (son 2 gün) juice.
   if (end && !skipJuice) {
-    const endDow = end.getDay() // 0=Paz, 1=Pzt..6=Cmt
-    const daysToEnd = differenceInCalendarDays(end, target)
+    const endDow = end.getUTCDay() // 0=Paz, 1=Pzt..6=Cmt
+    const daysToEnd = Math.round((end.getTime() - target.getTime()) / 86400000)
     if (endDow === 1) {
       if (daysToEnd === 2 || daysToEnd === 1) {
         return { rank: 4, label: 'JUİCE' }
@@ -128,9 +131,9 @@ function get21DayPhaseInfo(
   // Hafta hesabı (Pazartesi bazlı):
   // Pzt(1), Sal(2), Çar(3) başlangıç -> o hafta 1. Hafta, sonraki Pzt 2. Hafta, sonraki Pzt 3. Hafta
   // Per(4), Cum(5), Cmt(6), Paz(0) başlangıç -> o hafta 3. Hafta, sonraki Pzt 1. Hafta, sonraki Pzt 2. Hafta
-  const startDow = start.getDay()
-  const startMon = getMondayOfWeek(start)
-  const targetMon = getMondayOfWeek(target)
+  const startDow = start.getUTCDay()
+  const startMon = getMondayOfWeekUTC(start)
+  const targetMon = getMondayOfWeekUTC(target)
   const weeksDiff = Math.round((targetMon.getTime() - startMon.getTime()) / (7 * 86400000))
 
   const isMonToWedStart = startDow >= 1 && startDow <= 3
