@@ -209,7 +209,7 @@ export async function POST(request: Request) {
       })
     }
 
-    // 2. ÜYE TAKİP PANOSUNDAN HIZLI GÜNCELLEME (PAKET ÇEVİRME, 1 GÜNLÜK ADRES, NOTLAR, BAKİYE, HAVALE ONAYI)
+    // 2. ÜYE TAKİP PANOSUNDAN HIZLI GÜNCELLEME
     if (action === 'update_order_ops') {
       const {
         orderId,
@@ -281,7 +281,6 @@ export async function POST(request: Request) {
         nextChanged.address = todayStr
       }
 
-      // 1 günlük tarihli geçici adres değişikliği
       if (temp_address_date && temp_address_text !== undefined) {
         const nextTemp = { ...(existing?.temp_address_changes || {}) }
         if (String(temp_address_text).trim()) {
@@ -314,7 +313,6 @@ export async function POST(request: Request) {
         return NextResponse.json({ error: error.message }, { status: 500 })
       }
 
-      // Havale onayı verildiğinde bekleyen teslimat günlerini sevkiyata aç
       if (status === 'active' || payment_status === 'paid') {
         await supabase
           .from('order_deliveries')
@@ -326,7 +324,24 @@ export async function POST(request: Request) {
       return NextResponse.json({ success: true, changed_fields: nextChanged })
     }
 
-    // 3. SİPARİŞ NOTLARINI GETİR & EKLE (ADMIN İÇ NOTU + MÜŞTERİYE BİLDİRİM NOTU)
+    // 2.5 SİPARİŞ ARŞİVLE / ARŞİVDEN ÇIKAR (GERİ ALINABİLİR)
+    if (action === 'toggle_archive_order') {
+      const { orderId, isArchived } = payload
+      if (!orderId) {
+        return NextResponse.json({ error: 'Sipariş ID eksik.' }, { status: 400 })
+      }
+      const { error } = await supabase
+        .from('orders')
+        .update({ is_archived: Boolean(isArchived) })
+        .eq('id', orderId)
+
+      if (error) {
+        return NextResponse.json({ error: error.message }, { status: 500 })
+      }
+      return NextResponse.json({ success: true, is_archived: Boolean(isArchived) })
+    }
+
+    // 3. SİPARİŞ NOTLARINI GETİR & EKLE
     if (action === 'get_order_notes') {
       const { orderId } = payload
       const { data, error } = await supabase

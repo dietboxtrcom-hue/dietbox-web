@@ -66,7 +66,7 @@ export default function SiteHeader({ menus, generalSettings }: Props) {
             <Clock className="w-3.5 h-3.5 text-[#eab130]" />
             <span>
               {generalSettings?.top_announcement ||
-                'Sabah 06:00 - 09:30 arası soğuk zincir kapıya teslimat'}
+                'Paketlerimiz günlük hazırlanır ve taze olarak gönderilir.'}
             </span>
           </div>
 
