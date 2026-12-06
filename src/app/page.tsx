@@ -87,25 +87,25 @@ export default async function HomePage() {
   ]
 
   return (
-    <div className="min-h-screen flex flex-col justify-between bg-[#fafaf8]">
+    <div className="min-h-screen flex flex-col justify-between bg-[#f6f1e7]">
       {/* Üst Menü */}
       <SiteHeader menus={menus} generalSettings={generalSettings} />
 
       {/* %100 Tam Ekran Hero Slider */}
       <HeroSlider slides={slides} />
 
-      {/* Hero'ya Bitişik Koyu Zümrüt Güven Şeridi */}
+      {/* Hero'ya Bitişik Botanik Yeşil Güven Şeridi */}
       <section className="w-full bg-gradient-to-r from-[#21503e] via-[#28604a] to-[#1b4334] text-white border-t border-white/10">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 py-4 grid grid-cols-2 lg:grid-cols-4 gap-4">
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-[#51a885]/20 text-[#6ee7b7] flex items-center justify-center shrink-0">
+            <div className="w-10 h-10 rounded-xl bg-white/12 text-[#6ee7b7] flex items-center justify-center shrink-0">
               <Utensils className="w-5 h-5" />
             </div>
             <div>
               <span className="text-sm sm:text-base font-black block leading-tight">
                 {packageList.length} Özel Paket
               </span>
-              <span className="text-[11px] text-emerald-100/70">Diyet &amp; Detoks</span>
+              <span className="text-[11px] text-emerald-100/80">Diyet &amp; Detoks</span>
             </div>
           </div>
 
@@ -115,19 +115,19 @@ export default async function HomePage() {
             </div>
             <div>
               <span className="text-sm sm:text-base font-black block leading-tight">39 İlçe</span>
-              <span className="text-[11px] text-emerald-100/70">Sabah 06:00-09:30 Kurye</span>
+              <span className="text-[11px] text-emerald-100/80">Sabah 06:00-09:30 Kurye</span>
             </div>
           </div>
 
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-[#51a885]/20 text-[#6ee7b7] flex items-center justify-center shrink-0">
+            <div className="w-10 h-10 rounded-xl bg-white/12 text-[#6ee7b7] flex items-center justify-center shrink-0">
               <CalendarCheck className="w-5 h-5" />
             </div>
             <div>
               <span className="text-sm sm:text-base font-black block leading-tight">
                 %100 Esnek
               </span>
-              <span className="text-[11px] text-emerald-100/70">Takvim &amp; Gün Dondurma</span>
+              <span className="text-[11px] text-emerald-100/80">Takvim &amp; Gün Dondurma</span>
             </div>
           </div>
 
@@ -137,7 +137,7 @@ export default async function HomePage() {
             </div>
             <div>
               <span className="text-sm sm:text-base font-black block leading-tight">0 Katkı</span>
-              <span className="text-[11px] text-emerald-100/70">Günlük Taze Üretim</span>
+              <span className="text-[11px] text-emerald-100/80">Günlük Taze Üretim</span>
             </div>
           </div>
         </div>
@@ -147,7 +147,7 @@ export default async function HomePage() {
       <HomePlatesStrip packages={packageList} />
 
       {/* İhtiyacına Uygun Beslenme Programını Keşfet (Botanik Yeşil + Krem Kartlar) */}
-      <section className="relative w-full bg-gradient-to-br from-[#21503e] via-[#28604a] to-[#1b4334] border-b border-white/10 py-14 sm:py-20 overflow-hidden">
+      <section className="relative w-full bg-gradient-to-br from-[#21503e] via-[#28604a] to-[#1b4334] py-14 sm:py-20 overflow-hidden">
         {/* Sağ Üst Köşe Yumuşak Botanik Yaprak Silueti */}
         <svg
           aria-hidden="true"
@@ -221,15 +221,15 @@ export default async function HomePage() {
         </div>
       </section>
 
-      {/* Sayfa Ana İçeriği */}
-      <main className="max-w-7xl w-full mx-auto px-4 sm:px-6 pt-6">
+      {/* Sayfa Ana İçeriği (Bütünlüklü Sıcak Krem Zemin Üzerinde) */}
+      <main className="max-w-7xl w-full mx-auto px-4 sm:px-6 pt-8">
         {/* 3'lü Lüks Paket Carousel */}
         <PackageCarousel packages={packageList} />
 
-        {/* 4 Adımda DietBox Sistemi */}
-        <section className="my-14 bg-gradient-to-br from-[#0d1f18] via-[#132c22] to-[#0d1f18] text-white rounded-[2.25rem] p-8 sm:p-12 shadow-2xl relative overflow-hidden">
+        {/* 4 Adımda DietBox Sistemi (Aynı Botanik Yeşil Paleti) */}
+        <section className="my-14 bg-gradient-to-br from-[#21503e] via-[#28604a] to-[#1b4334] text-white rounded-[2.25rem] p-8 sm:p-12 shadow-2xl relative overflow-hidden">
           <div className="max-w-2xl space-y-2 mb-10">
-            <span className="inline-flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-widest text-[#eab130]">
+            <span className="inline-flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-widest text-[#f5cb62]">
               <PineappleIcon className="w-4 h-4" />
               Zahmetsiz Sağlıklı Yaşam
             </span>
@@ -263,36 +263,36 @@ export default async function HomePage() {
             ].map((item, i) => (
               <div
                 key={i}
-                className="bg-white/5 hover:bg-white/10 border border-white/10 rounded-3xl p-6 space-y-3 transition"
+                className="bg-white/10 hover:bg-white/15 border border-white/15 rounded-3xl p-6 space-y-3 transition"
               >
                 <span className="inline-block bg-[#eab130] text-slate-950 font-black text-sm px-3 py-1 rounded-xl">
                   ADIM {item.step}
                 </span>
                 <h3 className="text-lg font-extrabold text-white">{item.title}</h3>
-                <p className="text-xs text-slate-300 leading-relaxed">{item.desc}</p>
+                <p className="text-xs text-emerald-50/85 leading-relaxed">{item.desc}</p>
               </div>
             ))}
           </div>
 
-          <div className="mt-8 pt-6 border-t border-white/10 flex flex-wrap items-center justify-between gap-4">
-            <div className="flex items-center gap-2 text-xs text-emerald-200">
-              <CheckCircle2 className="w-4 h-4 text-[#eab130]" />
+          <div className="mt-8 pt-6 border-t border-white/15 flex flex-wrap items-center justify-between gap-4">
+            <div className="flex items-center gap-2 text-xs text-emerald-100">
+              <CheckCircle2 className="w-4 h-4 text-[#f5cb62]" />
               <span>
                 Cumartesi günleri hem Cumartesi hem Pazar paketleriniz (farklı menülerle) birlikte teslim edilir.
               </span>
             </div>
             <Link
               href="/fiyatlarimiz"
-              className="inline-flex items-center gap-2 bg-[#51a885] hover:bg-[#3b8265] text-white text-xs font-extrabold px-5 py-3 rounded-xl transition"
+              className="inline-flex items-center gap-2 bg-[#faf7f2] hover:bg-white text-[#1d3228] text-xs font-extrabold px-5 py-3 rounded-xl shadow-sm transition"
             >
               Tüm Paket Fiyatlarını Karşılaştır
-              <ArrowRight className="w-4 h-4 text-[#eab130]" />
+              <ArrowRight className="w-4 h-4 text-[#21503e]" />
             </Link>
           </div>
         </section>
 
         {/* Rakamlarla DietBox (Dairesel Vurgu Bandı) */}
-        <section className="my-12 bg-[#f6f1e7] border border-[#e6dccb] rounded-[2.25rem] p-8 sm:p-10">
+        <section className="my-12 bg-[#efe6d6] border border-[#e2d6c1] rounded-[2.25rem] p-8 sm:p-10">
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-8 text-center">
             {[
               { value: '15.000+', label: 'MUTLU MÜŞTERİ' },
@@ -300,12 +300,12 @@ export default async function HomePage() {
               { value: '10+', label: 'YILLIK TECRÜBE' },
             ].map((stat, idx) => (
               <div key={idx} className="flex flex-col items-center gap-3">
-                <div className="w-32 h-32 sm:w-36 sm:h-36 rounded-full bg-[#153529] text-white flex items-center justify-center shadow-lg ring-4 ring-white">
+                <div className="w-32 h-32 sm:w-36 sm:h-36 rounded-full bg-gradient-to-br from-[#21503e] to-[#1b4334] text-white flex items-center justify-center shadow-lg ring-4 ring-[#faf7f2]">
                   <span className="text-2xl sm:text-3xl font-black text-[#f5cb62]">
                     {stat.value}
                   </span>
                 </div>
-                <span className="text-xs font-extrabold tracking-[0.18em] text-[#153529]">
+                <span className="text-xs font-extrabold tracking-[0.18em] text-[#1d3228]">
                   {stat.label}
                 </span>
               </div>
