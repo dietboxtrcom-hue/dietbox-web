@@ -95,7 +95,7 @@ export default async function HomePage() {
       <HeroSlider slides={slides} />
 
       {/* Hero'ya Bitişik Koyu Zümrüt Güven Şeridi */}
-      <section className="w-full bg-[#0d1f18] text-white border-t border-white/10">
+      <section className="w-full bg-gradient-to-r from-[#21503e] via-[#28604a] to-[#1b4334] text-white border-t border-white/10">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 py-4 grid grid-cols-2 lg:grid-cols-4 gap-4">
           <div className="flex items-center gap-3">
             <div className="w-10 h-10 rounded-xl bg-[#51a885]/20 text-[#6ee7b7] flex items-center justify-center shrink-0">
