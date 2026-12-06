@@ -29,7 +29,7 @@ export default function HomePlatesStrip({ packages }: Props) {
       <div className="max-w-7xl mx-auto px-4 sm:px-6 space-y-7">
         <div className="text-center space-y-2">
           <h2 className="text-2xl sm:text-3xl font-black text-[#153529] tracking-tight">
-            Yemeklerimiz
+            Paketlerimiz
           </h2>
           <div className="w-14 h-1 bg-[#51a885] rounded-full mx-auto" />
           <p className="text-xs sm:text-sm text-[#4a6258] font-medium">
