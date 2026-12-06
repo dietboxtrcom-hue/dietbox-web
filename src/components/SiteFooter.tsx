@@ -5,7 +5,6 @@ import { useState, useEffect } from 'react'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import GoogleReviewsSection from '@/components/GoogleReviewsSection'
-import PromoVideoSection from '@/components/PromoVideoSection'
 import SupplierMarquee from '@/components/SupplierMarquee'
 import FloatingSocialBar, {
   getActiveSocialLinks,
@@ -44,8 +43,8 @@ export default function SiteFooter({ generalSettings }: { generalSettings?: any 
       'Merhaba DietBox, diyet paketleriniz hakkında bilgi almak istiyorum.'
   )
 
+  // Anasayfada Google yorumları page.tsx içinde özel sırayla basılır
   const showGoogleReviews =
-    pathname === '/' ||
     pathname?.startsWith('/kurumsal/hakkimizda') ||
     pathname === '/paketler' ||
     pathname === '/iletisim'
@@ -75,12 +74,9 @@ export default function SiteFooter({ generalSettings }: { generalSettings?: any 
   }
 
   return (
-    <div className="mt-20">
-      {/* 0. GOOGLE MÜŞTERİ YORUMLARI */}
+    <div className={pathname === '/' ? 'mt-0' : 'mt-20'}>
+      {/* 0. GOOGLE MÜŞTERİ YORUMLARI (İç Sayfalar) */}
       {showGoogleReviews && <GoogleReviewsSection generalSettings={generalSettings} />}
-
-      {/* 0.5 DIETBOX TANITIM VİDEOSU */}
-      {pathname === '/' && <PromoVideoSection />}
 
       {/* 1. GERÇEK LOGOLU KAYAN TEDARİKÇİLERİMİZ BANDI */}
       {pathname !== '/tedarikcilerimiz' && <SupplierMarquee />}
@@ -353,7 +349,6 @@ export default function SiteFooter({ generalSettings }: { generalSettings?: any 
             <p>{generalSettings?.footer_copyright || 'Diet Box. © 2026. Her Hakkı Saklıdır.'}</p>
           </div>
 
-          {/* İNTERAKTİF ELA TEKNOLOJİ WEB IMZASI */}
           <div className="flex justify-center md:justify-end">
             <a
               href="https://www.eladesign.org"
@@ -361,7 +356,6 @@ export default function SiteFooter({ generalSettings }: { generalSettings?: any 
               rel="noreferrer"
               className="group relative inline-flex items-center gap-2 px-3 py-1.5 rounded-xl border border-white/5 bg-white/[0.02] hover:bg-white/[0.05] hover:border-white/15 transition-all duration-500 overflow-visible cursor-pointer shadow-sm select-none"
             >
-              {/* Baloncuk/Parçacıkların yukarı uçuşma animasyonu için CSS Stili */}
               <style>{`
                 @keyframes elaBubbleUp {
                   0% { transform: translateY(0) scale(0.5); opacity: 0; }
@@ -372,7 +366,7 @@ export default function SiteFooter({ generalSettings }: { generalSettings?: any 
                 .ela-bubble {
                   position: absolute;
                   border-radius: 50%;
-                  background: #f59e0b; /* kehribar turuncu */
+                  background: #f59e0b;
                   pointer-events: none;
                   opacity: 0;
                 }
@@ -382,7 +376,6 @@ export default function SiteFooter({ generalSettings }: { generalSettings?: any 
                 .group:hover .ela-bubble-4 { animation: elaBubbleUp 1.3s infinite ease-out 0.1s; }
               `}</style>
 
-              {/* Yukarı Uçuşan Baloncuklar (Hover anında devreye girerler) */}
               <div className="absolute top-1 left-3 w-10 h-3 overflow-visible pointer-events-none">
                 <span className="ela-bubble ela-bubble-1 left-[2px] w-[3px] h-[3px]" />
                 <span className="ela-bubble ela-bubble-2 left-[12px] w-[4px] h-[4px]" />
@@ -390,24 +383,21 @@ export default function SiteFooter({ generalSettings }: { generalSettings?: any 
                 <span className="ela-bubble ela-bubble-4 left-[15px] w-[3.5px] h-[3.5px]" />
               </div>
 
-              {/* Marka 'e' Logosu - Default grimsi monokrom, hover'da renkli ve ışıltılı */}
               <div className="relative w-5.5 h-5.5 flex items-center justify-center shrink-0">
-                {/* sönük olan normal logo görseli */}
                 <img
-                  src="/images/logo/ela-logo-icon.png" // Ela logo ikonu (veya image_15.png)
+                  src="/images/logo/ela-logo-icon.png"
                   alt="Ela Icon"
                   className="w-full h-full object-contain grayscale opacity-60 group-hover:grayscale-0 group-hover:opacity-100 transition-all duration-500 group-hover:scale-105"
                   onError={(e) => {
-                    // İmaj yüklenmezse diye yedek SVG şeması
-                    e.currentTarget.style.display = 'none';
-                    e.currentTarget.nextElementSibling?.classList.remove('hidden');
+                    e.currentTarget.style.display = 'none'
+                    e.currentTarget.nextElementSibling?.classList.remove('hidden')
                   }}
                 />
-                {/* fallback vector icon (opsiyonel) */}
-                <div className="hidden absolute inset-0 text-slate-400 group-hover:text-amber-500 font-extrabold text-[15px] flex items-center justify-center italic">e.</div>
+                <div className="hidden absolute inset-0 text-slate-400 group-hover:text-amber-500 font-extrabold text-[15px] flex items-center justify-center italic">
+                  e.
+                </div>
               </div>
 
-              {/* Marka Metinleri */}
               <div className="text-left flex flex-col justify-center gap-[1px]">
                 <span className="text-[9px] font-medium text-slate-500 tracking-wider transition-colors duration-500 group-hover:text-emerald-400/90 leading-none">
                   WEB TASARIM &amp; TEKNOLOJİ

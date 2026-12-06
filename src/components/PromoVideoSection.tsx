@@ -2,7 +2,8 @@
 'use client'
 
 import { useState, useRef, useEffect } from 'react'
-import { Play, Volume2, VolumeX, Maximize2, X, Sparkles } from 'lucide-react'
+import { Play, Volume2, VolumeX, Maximize2, X } from 'lucide-react'
+import PineappleIcon from '@/components/PineappleIcon'
 
 const VIDEO_SRC = '/videos/tanitim.mp4'
 const INSTAGRAM_REEL_URL = 'https://www.instagram.com/reel/C-IKGjPqDia/'
@@ -62,19 +63,19 @@ export default function PromoVideoSection() {
   }
 
   return (
-    <section className="py-14 sm:py-20 px-4 sm:px-6 bg-gradient-to-b from-white to-[#f4f9f6] border-t border-slate-100">
+    <section className="py-14 sm:py-20 px-4 sm:px-6 bg-[#f6f1e7] border-t border-[#e5dac9]">
       <div className="max-w-7xl mx-auto space-y-6">
         {/* Üst Başlık Bandı */}
         <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
           <div className="space-y-2 max-w-2xl">
-            <span className="inline-flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider text-emerald-700 bg-emerald-50 border border-emerald-200 px-3.5 py-1.5 rounded-full">
-              <Sparkles className="w-3.5 h-3.5 text-[#eab130]" />
+            <span className="inline-flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider text-[#1d4536] bg-[#faf7f2] border border-[#d8cbb5] px-3.5 py-1.5 rounded-full">
+              <PineappleIcon className="w-4 h-4 text-[#eab130]" />
               DietBox Mutfağından
             </span>
-            <h2 className="text-2xl sm:text-4xl font-black text-slate-900 leading-tight">
+            <h2 className="text-2xl sm:text-4xl font-black text-[#1d3228] leading-tight">
               Mutfaktan Kapınıza Tazelik Hikâyemiz
             </h2>
-            <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
+            <p className="text-xs sm:text-sm text-[#4e6258] leading-relaxed">
               Diyetisyen kontrolünde her gece taze hazırlanan öğünlerimizin üretim sürecini tam ekran izleyebilirsiniz.
             </p>
           </div>
@@ -82,7 +83,7 @@ export default function PromoVideoSection() {
           <button
             type="button"
             onClick={() => setIsModalOpen(true)}
-            className="self-start md:self-auto inline-flex items-center gap-2 bg-[#0d1f18] hover:bg-[#51a885] text-white text-xs sm:text-sm font-bold px-5 py-3 rounded-full shadow-md transition cursor-pointer shrink-0"
+            className="self-start md:self-auto inline-flex items-center gap-2 bg-[#21503e] hover:bg-[#51a885] text-white text-xs sm:text-sm font-bold px-5 py-3 rounded-full shadow-md transition cursor-pointer shrink-0"
           >
             <Maximize2 className="w-4 h-4 text-[#eab130]" />
             Tam Ekran Sesli İzle
@@ -92,7 +93,7 @@ export default function PromoVideoSection() {
         {/* Geniş 16:9 Sinematik Video Alanı */}
         <div
           onClick={() => setIsModalOpen(true)}
-          className="group relative w-full aspect-video rounded-[2rem] overflow-hidden bg-[#0d1f18] shadow-[0_24px_60px_rgba(13,31,24,0.18)] border border-emerald-900/15 cursor-pointer"
+          className="group relative w-full aspect-video rounded-[2rem] overflow-hidden bg-[#0d1f18] shadow-[0_24px_60px_rgba(13,31,24,0.18)] border border-[#d8cbb5] cursor-pointer"
         >
           <video
             ref={previewVideoRef}

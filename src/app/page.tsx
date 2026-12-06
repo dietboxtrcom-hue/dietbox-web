@@ -6,6 +6,8 @@ import HeroSlider from '@/components/HeroSlider'
 import HomePlatesStrip from '@/components/HomePlatesStrip'
 import PackageCarousel from '@/components/PackageCarousel'
 import CalorieWizard from '@/components/CalorieWizard'
+import PromoVideoSection from '@/components/PromoVideoSection'
+import GoogleReviewsSection from '@/components/GoogleReviewsSection'
 import BlogCarouselSection from '@/components/BlogCarouselSection'
 import SiteFooter from '@/components/SiteFooter'
 import {
@@ -148,7 +150,6 @@ export default async function HomePage() {
 
       {/* İhtiyacına Uygun Beslenme Programını Keşfet (Botanik Yeşil + Krem Kartlar) */}
       <section className="relative w-full bg-gradient-to-br from-[#21503e] via-[#28604a] to-[#1b4334] py-14 sm:py-20 overflow-hidden">
-        {/* Sağ Üst Köşe Yumuşak Botanik Yaprak Silueti */}
         <svg
           aria-hidden="true"
           viewBox="0 0 240 240"
@@ -162,7 +163,6 @@ export default async function HomePage() {
         </svg>
 
         <div className="relative max-w-6xl mx-auto px-4 sm:px-6 space-y-10 sm:space-y-12">
-          {/* Üst Başlık Bloğu */}
           <div className="text-center max-w-2xl mx-auto space-y-3">
             <div className="flex items-center justify-center gap-3 text-[11px] font-bold tracking-[0.22em] uppercase text-[#f5cb62]">
               <span className="hidden sm:block w-14 h-px bg-[#f5cb62]/40" />
@@ -180,7 +180,6 @@ export default async function HomePage() {
             </p>
           </div>
 
-          {/* 2x2 Kartlar (Krem Kart + Beyaz Çerçeveli Daire Görsel) */}
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 sm:gap-7">
             {programCards.map((card) => (
               <Link
@@ -188,7 +187,6 @@ export default async function HomePage() {
                 href={card.href}
                 className="group bg-[#faf7f2]/95 hover:bg-white rounded-[2rem] p-6 sm:p-7 border border-white/25 shadow-[0_18px_40px_rgba(0,0,0,0.18)] hover:shadow-[0_24px_50px_rgba(0,0,0,0.26)] transition duration-300 flex flex-col sm:flex-row items-center gap-6 sm:gap-7"
               >
-                {/* Sol: Beyaz Çerçeveli Daire Görsel */}
                 <div className="shrink-0 w-40 h-40 sm:w-44 sm:h-44 rounded-full p-2 bg-white shadow-[0_14px_30px_rgba(29,50,40,0.16)] ring-1 ring-[#e6dccb] group-hover:scale-105 transition duration-300">
                   <img
                     src={card.image}
@@ -197,7 +195,6 @@ export default async function HomePage() {
                   />
                 </div>
 
-                {/* Sağ: Numara + Başlık + Açıklama + Buton */}
                 <div className="flex-1 text-center sm:text-left space-y-2.5">
                   <span className="text-xs font-extrabold tracking-wider text-[#51a885] block">
                     {card.num}
@@ -221,12 +218,12 @@ export default async function HomePage() {
         </div>
       </section>
 
-      {/* Sayfa Ana İçeriği (Bütünlüklü Sıcak Krem Zemin Üzerinde) */}
+      {/* Sayfa Ana İçeriği (Sıcak Krem Zemin) */}
       <main className="max-w-7xl w-full mx-auto px-4 sm:px-6 pt-8">
         {/* 3'lü Lüks Paket Carousel */}
         <PackageCarousel packages={packageList} />
 
-        {/* 4 Adımda DietBox Sistemi (Aynı Botanik Yeşil Paleti) */}
+        {/* 4 Adımda DietBox Sistemi */}
         <section className="my-14 bg-gradient-to-br from-[#21503e] via-[#28604a] to-[#1b4334] text-white rounded-[2.25rem] p-8 sm:p-12 shadow-2xl relative overflow-hidden">
           <div className="max-w-2xl space-y-2 mb-10">
             <span className="inline-flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-widest text-[#f5cb62]">
@@ -317,10 +314,16 @@ export default async function HomePage() {
         <CalorieWizard packages={packageList} />
       </main>
 
-      {/* Blog Carousel (Masaüstü 3'lü, Tablet 2'li, Mobil 1'li) */}
+      {/* 1. DietBox Tanıtım Videosu (Kalori Sihirbazı'nın Hemen Altında) */}
+      <PromoVideoSection />
+
+      {/* 2. Google Müşteri Yorumları (Videonun Altında) */}
+      <GoogleReviewsSection generalSettings={generalSettings} />
+
+      {/* 3. Sağlıklı Yaşam Rehberi / Blog (En Altta) */}
       <BlogCarouselSection />
 
-      {/* Footer & Yüzen Butonlar */}
+      {/* 4. Tedarikçiler, Bülten & Footer */}
       <SiteFooter generalSettings={generalSettings} />
     </div>
   )
