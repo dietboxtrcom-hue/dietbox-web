@@ -15,7 +15,7 @@ function formatCleanTRY(amount: number): string {
     new Intl.NumberFormat('tr-TR', {
       minimumFractionDigits: hasDecimals ? 2 : 0,
       maximumFractionDigits: hasDecimals ? 2 : 0,
-    }).format(num) + ' ₺'
+    }).format(num) + ' TL'
   )
 }
 
