@@ -3,11 +3,21 @@ import Link from 'next/link'
 import { createClient } from '@/lib/supabase/server'
 import SiteHeader from '@/components/SiteHeader'
 import SiteFooter from '@/components/SiteFooter'
-import { formatTRY } from '@/lib/pricing-engine'
 import { ArrowRight, CheckCircle2 } from 'lucide-react'
 import PineappleIcon from '@/components/PineappleIcon'
 
 export const dynamic = 'force-dynamic'
+
+function formatCleanTRY(amount: number): string {
+  const num = Number(amount || 0)
+  const hasDecimals = Math.round(num * 100) % 100 !== 0
+  return (
+    new Intl.NumberFormat('tr-TR', {
+      minimumFractionDigits: hasDecimals ? 2 : 0,
+      maximumFractionDigits: hasDecimals ? 2 : 0,
+    }).format(num) + ' ₺'
+  )
+}
 
 function getDisplayTiers(pkg: any) {
   const rawTiers = Array.isArray(pkg.custom_duration_prices) ? pkg.custom_duration_prices : []
@@ -51,7 +61,6 @@ function getDisplayTiers(pkg: any) {
         isOffice,
         tiers: [1, 2, 3].map((d) => ({
           days: d,
-          label: `${d} Günlük Paket`,
           total_price: baseDaily * d,
           daily_display: baseDaily,
         })),
@@ -70,7 +79,6 @@ function getDisplayTiers(pkg: any) {
         byDays.set(d, {
           ...tier,
           days: d,
-          label: `${d} Günlük (Tek Ana Öğün / Baz Fiyat)`,
         })
       }
     })
@@ -156,32 +164,34 @@ export default async function PricingTablePage() {
                   </Link>
                 </div>
 
-                {/* Yumuşak Adaçayı Zemin + Krem/Yeşil Fiyat Kutuları (Dengeli Kontrast) */}
+                {/* Yumuşak Adaçayı Zemin + Sade 3 Satırlı Fiyat Kutuları */}
                 <div className="bg-[#e7f1ec] p-5 sm:p-6 space-y-4">
-                  <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-3">
+                  <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3">
                     {tiers.map((tier: any, idx: number) => {
+                      const days = Number(tier.days || 1)
+                      const totalPrice = Number(tier.total_price || 0)
                       const daily =
-                        tier.daily_display ||
-                        Math.round(Number(tier.total_price) / Math.max(1, Number(tier.days)))
+                        tier.daily_display || Math.round(totalPrice / Math.max(1, days))
 
                       return (
                         <Link
                           key={idx}
                           href={`/paketler/${pkg.slug}`}
-                          className="p-3.5 rounded-xl bg-[#f5faf7] hover:bg-white border border-[#c3dcd0] hover:border-[#51a885] transition flex flex-col justify-between shadow-2xs"
+                          className="p-4 rounded-xl bg-[#f5faf7] hover:bg-white border border-[#c3dcd0] hover:border-[#51a885] transition flex flex-col justify-between gap-2 shadow-2xs"
                         >
-                          <div>
-                            <span className="text-xs font-extrabold text-[#163328] block">
-                              {tier.label || `${tier.days} Günlük Paket`}
+                          <div className="space-y-0.5">
+                            <span className="text-sm font-black text-[#163328] block">
+                              {days} Gün
                             </span>
-                            <span className="text-[11px] text-[#357a5e] font-semibold block mt-0.5">
-                              Günlük: {formatTRY(daily)}
-                            </span>
+                            {days > 1 && (
+                              <span className="text-xs text-[#357a5e] font-semibold block">
+                                {formatCleanTRY(daily)}/gün
+                              </span>
+                            )}
                           </div>
-                          <div className="pt-2 mt-2 border-t border-[#d6e7de] flex items-baseline justify-between">
-                            <span className="text-[10px] text-[#5c786c] font-semibold">Toplam:</span>
-                            <span className="text-base font-black text-[#122b22]">
-                              {formatTRY(tier.total_price)}
+                          <div className="pt-2 border-t border-[#d6e7de]">
+                            <span className="text-lg font-black text-[#122b22] block">
+                              {formatCleanTRY(totalPrice)}
                             </span>
                           </div>
                         </Link>
@@ -191,7 +201,7 @@ export default async function PricingTablePage() {
 
                   {isOffice && (
                     <p className="text-[11px] text-[#284c3e] bg-[#f5faf7] border border-[#c3dcd0] rounded-xl px-3.5 py-2">
-                      <strong className="text-[#163328]">Öğün Seçenekleri:</strong> Tek Ana Öğün, 1 Ana + 1 Ara ve 1 Ana + 2 Ara (Et Sever / Vejetaryen) seçeneklerini paket detay sayfasında özelleştirebilirsiniz.
+                      <strong className="text-[#163328]">Öğün Seçenekleri:</strong> Yukarıdaki tutarlar Tek Ana Öğün baz fiyatlarıdır. 1 Ana + 1 Ara ve 1 Ana + 2 Ara (Et Sever / Vejetaryen) seçeneklerini paket sayfasında özelleştirebilirsiniz.
                     </p>
                   )}
                 </div>
