@@ -327,7 +327,7 @@ export default function PackageConfigurator({
     })
   }
 
-  // Paketin kendi özel periyotlarını baz al; Juice paketlerinde max 3 gün (1/2/3 Günlük)
+  // Paketin kendi özel periyotlarını baz al; her zaman gün sayısına göre küçükten büyüğe sırala
   const effectiveTiers = useMemo(() => {
     const customTiers = (pkg as any).custom_duration_prices
     let list: {
@@ -339,24 +339,31 @@ export default function PackageConfigurator({
     }[] = []
 
     if (Array.isArray(customTiers) && customTiers.length > 0) {
-      list = customTiers.map((t: any, idx: number) => ({
-        id: idx + 1,
-        days: Number(t.days),
-        label: isOffice
-          ? `${Number(t.days)} Günlük`
-          : t.label ||
-            `${t.days} Günlük ; ${Math.round(Number(t.total_price) / Math.max(1, Number(t.days)))} ₺ / Günlük`,
-        total_price: Number(t.total_price),
-        discount_percentage: 0,
-      }))
+      list = customTiers.map((t: any, idx: number) => {
+        const daysNum = Number(t.days)
+        const totalNum = Number(t.total_price)
+        const dailyNum = Math.round(totalNum / Math.max(1, daysNum))
+        return {
+          id: idx + 1,
+          days: daysNum,
+          label: `${daysNum} Günlük : ${dailyNum} TL / Günlük`,
+          total_price: totalNum,
+          discount_percentage: 0,
+        }
+      })
     } else {
-      list = durations.map((d, idx) => ({
-        id: d.id || idx + 1,
-        days: Number(d.days),
-        label: isOffice ? `${Number(d.days)} Günlük` : d.label || `${d.days} Günlük Paket`,
-        total_price: null,
-        discount_percentage: Number(d.discount_percentage || 0),
-      }))
+      list = durations.map((d, idx) => {
+        const daysNum = Number(d.days)
+        const disc = Number(d.discount_percentage || 0)
+        const dailyNum = Math.round(Number(pkg.daily_base_price || 0) * (1 - disc / 100))
+        return {
+          id: d.id || idx + 1,
+          days: daysNum,
+          label: `${daysNum} Günlük : ${dailyNum} TL / Günlük`,
+          total_price: null,
+          discount_percentage: disc,
+        }
+      })
     }
 
     if (isJuicePackage) {
@@ -370,7 +377,7 @@ export default function PackageConfigurator({
         return [1, 2, 3].map((d, idx) => ({
           id: idx + 1,
           days: d,
-          label: `${d} Günlük ; ${baseDaily} ₺ / Günlük`,
+          label: `${d} Günlük : ${baseDaily} TL / Günlük`,
           total_price: baseDaily * d,
           discount_percentage: 0,
         }))
@@ -395,7 +402,7 @@ export default function PackageConfigurator({
       return Array.from(byDays.values()).sort((a, b) => a.days - b.days)
     }
 
-    return list
+    return [...list].sort((a, b) => a.days - b.days)
   }, [pkg, durations, isOffice, isJuicePackage])
 
   const [selectedTierIdx, setSelectedTierIdx] = useState<number>(0)
@@ -857,15 +864,15 @@ export default function PackageConfigurator({
     {
       key: 'lactose_free',
       label: 'Laktozsuz',
-      priceText: isJarDessert ? '+100 ₺' : '+100 ₺ / gün',
+      priceText: isJarDessert ? '+100 TL' : '+100 TL / gün',
     },
     {
       key: 'dairy_free',
       label: 'Süt Ürünsüz',
-      priceText: isJarDessert ? '+130 ₺' : '+130 ₺ / gün',
+      priceText: isJarDessert ? '+130 TL' : '+130 TL / gün',
     },
     ...(showGlutenFreeAddonOption
-      ? [{ key: 'gluten_free', label: 'Glutensiz', priceText: '+100 ₺ / gün' }]
+      ? [{ key: 'gluten_free', label: 'Glutensiz', priceText: '+100 TL / gün' }]
       : []),
   ]
 
@@ -873,12 +880,12 @@ export default function PackageConfigurator({
   const snackRemovalOptions = isIntermittentFasting
     ? [
         { key: 'none', label: 'Ara Öğün Dahil', delta: 'Standart' },
-        { key: 'no_1_snack', label: '1 Ara Öğünsüz', delta: '-35 ₺ / gün' },
+        { key: 'no_1_snack', label: '1 Ara Öğünsüz', delta: '-35 TL / gün' },
       ]
     : [
         { key: 'none', label: 'Ara Öğünler Dahil', delta: 'Standart' },
-        { key: 'no_1_snack', label: '1 Ara Öğünsüz', delta: '-35 ₺ / gün' },
-        { key: 'no_2_snacks', label: '2 Ara Öğünsüz', delta: '-70 ₺ / gün' },
+        { key: 'no_1_snack', label: '1 Ara Öğünsüz', delta: '-35 TL / gün' },
+        { key: 'no_2_snacks', label: '2 Ara Öğünsüz', delta: '-70 TL / gün' },
       ]
 
   return (
@@ -1077,7 +1084,7 @@ export default function PackageConfigurator({
                   }`}
                 >
                   <strong className="block text-sm font-extrabold">300 ml Kavanoz</strong>
-                  <span className="text-xs font-bold text-emerald-700">315 ₺ / adet</span>
+                  <span className="text-xs font-bold text-emerald-700">315 TL / adet</span>
                 </button>
                 <button
                   type="button"
@@ -1089,7 +1096,7 @@ export default function PackageConfigurator({
                   }`}
                 >
                   <strong className="block text-sm font-extrabold">200 ml Kavanoz</strong>
-                  <span className="text-xs font-bold text-emerald-700">285 ₺ / adet</span>
+                  <span className="text-xs font-bold text-emerald-700">285 TL / adet</span>
                 </button>
               </div>
             </div>
@@ -1298,14 +1305,6 @@ export default function PackageConfigurator({
                 className="border border-slate-300 rounded-lg px-3.5 py-2.5 text-sm text-slate-800 focus:outline-none focus:border-emerald-600 min-w-[260px] disabled:bg-slate-100 disabled:font-bold"
               >
                 {effectiveTiers.map((tier, idx) => {
-                  if (isOffice) {
-                    return (
-                      <option key={idx} value={idx}>
-                        {tier.days} Günlük
-                      </option>
-                    )
-                  }
-
                   const tierTotal =
                     tier.total_price !== null && tier.total_price !== undefined
                       ? Number(tier.total_price)
@@ -1317,7 +1316,7 @@ export default function PackageConfigurator({
 
                   return (
                     <option key={idx} value={idx}>
-                      {tier.label || `${tier.days} Günlük ; ${effDaily} ₺ / Günlük`}
+                      {`${tier.days} Günlük : ${effDaily} TL / Günlük`}
                     </option>
                   )
                 })}
@@ -1356,7 +1355,7 @@ export default function PackageConfigurator({
             >
               {OFFICE_MEAL_VARIANTS.map((v) => (
                 <option key={v.key} value={v.key}>
-                  {v.label} ({v.dailyDelta > 0 ? `+${v.dailyDelta} ₺ / Gün` : 'Baz Fiyat'})
+                  {v.label} ({v.dailyDelta > 0 ? `+${v.dailyDelta} TL / Gün` : 'Baz Fiyat'})
                 </option>
               ))}
             </select>
@@ -1426,9 +1425,9 @@ export default function PackageConfigurator({
                 {!isIntermittentFasting && (
                   <div className="grid grid-cols-3 gap-2">
                     {[
-                      { key: 'no_breakfast', label: 'Kahvaltısız', delta: '-80 ₺ / gün' },
-                      { key: 'no_lunch', label: 'Öğlensiz', delta: '-100 ₺ / gün' },
-                      { key: 'no_dinner', label: 'Akşamsız', delta: '-100 ₺ / gün' },
+                      { key: 'no_breakfast', label: 'Kahvaltısız', delta: '-80 TL / gün' },
+                      { key: 'no_lunch', label: 'Öğlensiz', delta: '-100 TL / gün' },
+                      { key: 'no_dinner', label: 'Akşamsız', delta: '-100 TL / gün' },
                     ].map((m) => {
                       const active = removedMainMeals.includes(m.key)
                       return (

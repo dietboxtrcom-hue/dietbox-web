@@ -259,6 +259,11 @@ export async function POST(request: Request) {
         if (existing && val !== String(existing.dietitian_note || '').trim()) {
           nextChanged.calorie = todayStr
         }
+        // "Diyetisyen Belirlesin" yazıyorsa üyenin Hesabım ekranında da yeni kalori görünsün
+        const currentTitle = String(updateFields.package_title ?? existing?.package_title ?? '')
+        if (val && /diyetisyen\s+belirlesin/i.test(currentTitle)) {
+          updateFields.package_title = currentTitle.replace(/diyetisyen\s+belirlesin/gi, val)
+        }
       }
 
       let addressChanged = false
