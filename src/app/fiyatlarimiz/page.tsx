@@ -22,7 +22,13 @@ function getDisplayTiers(pkg: any) {
     slugLower.includes('ofis') ||
     slugLower.includes('office')
 
+  const isSolidAndLiquid =
+    titleLower.includes('katı') ||
+    titleLower.includes('kati') ||
+    slugLower.includes('kati')
+
   const isJuice =
+    !isSolidAndLiquid &&
     (titleLower.includes('juice') ||
       titleLower.includes('sıvı detoks') ||
       titleLower.includes('sivi detoks') ||

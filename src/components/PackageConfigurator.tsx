@@ -184,8 +184,15 @@ export default function PackageConfigurator({
     slugLower.includes('detoks') ||
     slugLower.includes('detox')
 
+  // Katı & Sıvı Detoks paketleri (3/5/7 günlük) saf Juice değildir
+  const isSolidAndLiquidDetox =
+    titleLower.includes('katı') ||
+    titleLower.includes('kati') ||
+    slugLower.includes('kati')
+
   // Juice / Sıvı Detoks paketleri (en fazla 3 gün, günde 1 paket)
   const isJuicePackage =
+    !isSolidAndLiquidDetox &&
     (titleLower.includes('juice') ||
       titleLower.includes('sıvı detoks') ||
       titleLower.includes('sivi detoks') ||

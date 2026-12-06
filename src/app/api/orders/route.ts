@@ -7,6 +7,7 @@ import { DeliveryScheduleType } from '@/types/database'
 
 function isJuiceOrderTitle(title: string): boolean {
   const lower = String(title || '').toLocaleLowerCase('tr-TR')
+  if (lower.includes('katı') || lower.includes('kati')) return false
   return (
     (lower.includes('juice') ||
       lower.includes('sıvı detoks') ||
@@ -73,7 +74,7 @@ export async function POST(request: Request) {
       quantity = 1,
     } = body
 
-    // Juice paketlerinde maksimum 3 gün ve her gün 1 paket olacak şekilde zorunlu kural
+    // Saf Juice paketlerinde maksimum 3 gün ve her gün 1 paket kuralı
     const isJuice = isJuiceOrderTitle(packageTitle)
     const rawDays = Math.max(1, Number(durationDays) || 1)
     const rawQty = Math.max(1, Number(quantity) || 1)
@@ -82,7 +83,6 @@ export async function POST(request: Request) {
       : rawDays
     const dailyQtyMultiplier = isJuice ? 1 : rawQty
 
-    // 1. Resmi tatil günlerini çek ki teslimat takviminde müşterinin hakkı yanmasın, ileri ötelensin
     const { data: blocks } = await supabase
       .from('calendar_blocks')
       .select('blocked_date')
@@ -90,7 +90,6 @@ export async function POST(request: Request) {
 
     const holidayDates = (blocks || []).map((b) => b.blocked_date)
 
-    // 2. Teslimat günlerini ve kesin bitiş tarihini hesapla
     const schedule = generateDeliverySchedule(
       startDate,
       effectiveDurationDays,
@@ -98,11 +97,9 @@ export async function POST(request: Request) {
       holidayDates
     )
 
-    // 3. Ardışık sipariş numarası üret (Örn: DB-10001)
     const orderNumber = await generateSequentialOrderNumber(supabase)
     const isPendingPayment = paymentMethod === 'eft' || paymentMethod === 'paytr'
 
-    // 4. Siparişi orders tablosuna kaydet (Havale ve PayTR onaylanana kadar pending_payment)
     const { data: createdOrder, error: orderError } = await supabase
       .from('orders')
       .insert({
@@ -144,7 +141,6 @@ export async function POST(request: Request) {
       )
     }
 
-    // 5. Günlük mutfak ve kurye sevkiyat satırlarını oluştur
     const deliveryRows = schedule.deliveries.map((d) => ({
       order_id: createdOrder.id,
       delivery_date: d.delivery_date,
@@ -160,7 +156,6 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: deliveriesError.message }, { status: 400 })
     }
 
-    // 6. PayTR değilse (Havale vb.) hemen mail gönder; PayTR'de mail callback sonrası gider
     if (paymentMethod !== 'paytr') {
       await sendOrderEmails({
         orderNumber: createdOrder.order_number,
