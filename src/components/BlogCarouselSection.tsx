@@ -49,15 +49,15 @@ export default function BlogCarouselSection() {
   const visiblePosts = posts.slice(index, index + perView)
 
   return (
-    <section className="py-16 bg-[#f8faf9]">
+    <section className="py-16 bg-[#f6f1e7] border-t border-[#e5dac9]">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 space-y-8">
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div>
-            <div className="inline-flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider text-[#51a885] mb-1">
+            <div className="inline-flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider text-[#2f7d5f] mb-1">
               <BookOpen className="w-4 h-4 text-[#eab130]" />
               Diyetisyen Köşesi &amp; Blog
             </div>
-            <h2 className="text-2xl sm:text-3xl font-black text-slate-900">
+            <h2 className="text-2xl sm:text-3xl font-black text-[#1d3228]">
               Sağlıklı Yaşam Rehberi
             </h2>
           </div>
@@ -68,7 +68,7 @@ export default function BlogCarouselSection() {
                 <button
                   type="button"
                   onClick={() => setIndex((prev) => (prev <= 0 ? maxIndex : prev - 1))}
-                  className="w-9 h-9 rounded-full bg-white border border-slate-200 hover:border-[#51a885] text-slate-700 flex items-center justify-center cursor-pointer transition"
+                  className="w-9 h-9 rounded-full bg-white border border-[#e5dac9] hover:border-[#51a885] text-slate-700 flex items-center justify-center cursor-pointer transition"
                   aria-label="Önceki"
                 >
                   <ChevronLeft className="w-4 h-4" />
@@ -76,7 +76,7 @@ export default function BlogCarouselSection() {
                 <button
                   type="button"
                   onClick={() => setIndex((prev) => (prev >= maxIndex ? 0 : prev + 1))}
-                  className="w-9 h-9 rounded-full bg-white border border-slate-200 hover:border-[#51a885] text-slate-700 flex items-center justify-center cursor-pointer transition"
+                  className="w-9 h-9 rounded-full bg-white border border-[#e5dac9] hover:border-[#51a885] text-slate-700 flex items-center justify-center cursor-pointer transition"
                   aria-label="Sonraki"
                 >
                   <ChevronRight className="w-4 h-4" />
@@ -86,7 +86,7 @@ export default function BlogCarouselSection() {
 
             <Link
               href="/blog"
-              className="text-xs font-extrabold text-[#51a885] hover:text-[#0d1f18] inline-flex items-center gap-1 transition"
+              className="text-xs font-extrabold text-[#21503e] hover:text-[#51a885] inline-flex items-center gap-1 transition"
             >
               Tüm Yazılar <ArrowRight className="w-3.5 h-3.5" />
             </Link>
@@ -98,7 +98,7 @@ export default function BlogCarouselSection() {
             <Link
               key={post.id}
               href={`/blog/${post.slug}`}
-              className="group bg-white rounded-3xl border border-slate-200/80 hover:border-[#51a885] overflow-hidden shadow-2xs hover:shadow-lg transition-all duration-300 flex flex-col"
+              className="group bg-white rounded-3xl border border-[#e5dac9] hover:border-[#51a885] overflow-hidden shadow-2xs hover:shadow-lg transition-all duration-300 flex flex-col"
             >
               <div className="aspect-[16/10] bg-slate-100 overflow-hidden relative">
                 <img
@@ -110,7 +110,7 @@ export default function BlogCarouselSection() {
                   className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
                 />
                 {post.blog_categories?.name && (
-                  <span className="absolute top-3 left-3 bg-[#0d1f18]/85 text-white text-[11px] font-bold px-3 py-1 rounded-full">
+                  <span className="absolute top-3 left-3 bg-[#21503e]/90 text-white text-[11px] font-bold px-3 py-1 rounded-full">
                     {post.blog_categories.name}
                   </span>
                 )}
@@ -126,7 +126,7 @@ export default function BlogCarouselSection() {
                       year: 'numeric',
                     })}
                   </div>
-                  <h3 className="text-base font-extrabold text-slate-900 group-hover:text-[#51a885] transition line-clamp-2">
+                  <h3 className="text-base font-extrabold text-slate-900 group-hover:text-[#21503e] transition line-clamp-2">
                     {post.title}
                   </h3>
                   {post.excerpt && (
@@ -136,7 +136,7 @@ export default function BlogCarouselSection() {
                   )}
                 </div>
 
-                <span className="text-xs font-extrabold text-[#51a885] inline-flex items-center gap-1 pt-2 border-t border-slate-100">
+                <span className="text-xs font-extrabold text-[#21503e] inline-flex items-center gap-1 pt-2 border-t border-slate-100">
                   Devamını Oku <ArrowRight className="w-3.5 h-3.5" />
                 </span>
               </div>

@@ -130,7 +130,7 @@ export default function GoogleReviewsSection({ generalSettings }: { generalSetti
 
   return (
     <section
-      className="bg-[#f8faf9] py-14 px-4 sm:px-6 border-t border-slate-200/80"
+      className="bg-[#f6f1e7] py-14 px-4 sm:px-6 border-t border-[#e5dac9]"
       onMouseEnter={() => setPaused(true)}
       onMouseLeave={() => setPaused(false)}
     >
@@ -138,7 +138,7 @@ export default function GoogleReviewsSection({ generalSettings }: { generalSetti
         {/* Üst Başlık ve Canlı Google Puan Bandı */}
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div className="space-y-1.5">
-            <div className="inline-flex items-center gap-2 bg-white border border-slate-200 px-3.5 py-1.5 rounded-full shadow-2xs">
+            <div className="inline-flex items-center gap-2 bg-white border border-[#e5dac9] px-3.5 py-1.5 rounded-full shadow-2xs">
               <GoogleGIcon />
               <span className="text-xs font-black text-slate-900">{rating}</span>
               <div className="flex items-center text-amber-400">
@@ -150,7 +150,7 @@ export default function GoogleReviewsSection({ generalSettings }: { generalSetti
                 ({totalCount} Google Yorumu{isLive ? ' • Canlı' : ''})
               </span>
             </div>
-            <h3 className="text-2xl sm:text-3xl font-black text-slate-900">
+            <h3 className="text-2xl sm:text-3xl font-black text-[#1d3228]">
               Mutlu DietBox Üyelerimiz
             </h3>
           </div>
@@ -162,7 +162,7 @@ export default function GoogleReviewsSection({ generalSettings }: { generalSetti
                   type="button"
                   onClick={handlePrev}
                   aria-label="Önceki Yorum"
-                  className="w-9 h-9 rounded-full bg-white border border-slate-200 hover:border-[#51a885] hover:text-[#51a885] flex items-center justify-center transition cursor-pointer shadow-2xs"
+                  className="w-9 h-9 rounded-full bg-white border border-[#e5dac9] hover:border-[#51a885] hover:text-[#51a885] flex items-center justify-center transition cursor-pointer shadow-2xs"
                 >
                   <ChevronLeft className="w-4 h-4" />
                 </button>
@@ -170,7 +170,7 @@ export default function GoogleReviewsSection({ generalSettings }: { generalSetti
                   type="button"
                   onClick={handleNext}
                   aria-label="Sonraki Yorum"
-                  className="w-9 h-9 rounded-full bg-white border border-slate-200 hover:border-[#51a885] hover:text-[#51a885] flex items-center justify-center transition cursor-pointer shadow-2xs"
+                  className="w-9 h-9 rounded-full bg-white border border-[#e5dac9] hover:border-[#51a885] hover:text-[#51a885] flex items-center justify-center transition cursor-pointer shadow-2xs"
                 >
                   <ChevronRight className="w-4 h-4" />
                 </button>
@@ -181,7 +181,7 @@ export default function GoogleReviewsSection({ generalSettings }: { generalSetti
               href={mapsUrl}
               target="_blank"
               rel="noreferrer"
-              className="inline-flex items-center gap-1.5 bg-[#0d1f18] hover:bg-[#51a885] text-white text-xs font-bold px-4 py-2.5 rounded-full transition"
+              className="inline-flex items-center gap-1.5 bg-[#21503e] hover:bg-[#51a885] text-white text-xs font-bold px-4 py-2.5 rounded-full transition"
             >
               Google&apos;da Yorum Yap
               <ExternalLink className="w-3.5 h-3.5" />
@@ -194,7 +194,7 @@ export default function GoogleReviewsSection({ generalSettings }: { generalSetti
           {visibleReviews.map((rev, i) => (
             <article
               key={`${rev.id}-${startIndex}-${i}`}
-              className="bg-white rounded-3xl p-6 border border-slate-200/80 shadow-xs hover:shadow-md hover:border-[#51a885]/50 transition-all duration-300 flex flex-col justify-between gap-4"
+              className="bg-white rounded-3xl p-6 border border-[#e5dac9] shadow-xs hover:shadow-md hover:border-[#51a885]/50 transition-all duration-300 flex flex-col justify-between gap-4"
             >
               <div className="space-y-4">
                 <div className="flex items-center justify-between gap-3">
@@ -207,7 +207,7 @@ export default function GoogleReviewsSection({ generalSettings }: { generalSetti
                         className="w-10 h-10 rounded-full object-cover border border-slate-200"
                       />
                     ) : (
-                      <div className="w-10 h-10 rounded-full bg-[#0d1f18] text-white text-xs font-black flex items-center justify-center">
+                      <div className="w-10 h-10 rounded-full bg-[#21503e] text-white text-xs font-black flex items-center justify-center">
                         {getInitials(rev.author)}
                       </div>
                     )}
@@ -253,7 +253,7 @@ export default function GoogleReviewsSection({ generalSettings }: { generalSetti
                 onClick={() => setStartIndex(idx)}
                 aria-label={`Yorum ${idx + 1}`}
                 className={`h-2 rounded-full transition-all cursor-pointer ${
-                  idx === startIndex ? 'w-7 bg-[#51a885]' : 'w-2 bg-slate-300 hover:bg-slate-400'
+                  idx === startIndex ? 'w-7 bg-[#21503e]' : 'w-2 bg-[#d4c7b3] hover:bg-[#b8a78d]'
                 }`}
               />
             ))}
