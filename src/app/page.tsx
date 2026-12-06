@@ -143,16 +143,16 @@ export default async function HomePage() {
         </div>
       </section>
 
-      {/* Kayan Yuvarlak Tabaklı "Paketlerimiz" Vitrini */}
+      {/* Kayan Yuvarlak Tabaklı "Paketlerimiz" Vitrini (Sıcak Krem) */}
       <HomePlatesStrip packages={packageList} />
 
-      {/* İhtiyacına Uygun Beslenme Programını Keşfet (Editorial 2x2 Daire Görselli Vitrin) */}
-      <section className="relative w-full bg-gradient-to-b from-[#f3ece2] via-[#f5efe6] to-[#efe7db] border-b border-[#e5dac9] py-14 sm:py-20 overflow-hidden">
+      {/* İhtiyacına Uygun Beslenme Programını Keşfet (Botanik Yeşil + Krem Kartlar) */}
+      <section className="relative w-full bg-gradient-to-br from-[#21503e] via-[#28604a] to-[#1b4334] border-b border-white/10 py-14 sm:py-20 overflow-hidden">
         {/* Sağ Üst Köşe Yumuşak Botanik Yaprak Silueti */}
         <svg
           aria-hidden="true"
           viewBox="0 0 240 240"
-          className="pointer-events-none select-none absolute -top-6 -right-8 w-56 h-56 sm:w-72 sm:h-72 text-[#3a5a40]/[0.11] blur-[1px]"
+          className="pointer-events-none select-none absolute -top-6 -right-8 w-56 h-56 sm:w-72 sm:h-72 text-white/[0.08] blur-[1px]"
           fill="currentColor"
         >
           <path d="M225 18C170 28 132 62 118 110c46-12 86-45 107-92z" />
@@ -164,32 +164,32 @@ export default async function HomePage() {
         <div className="relative max-w-6xl mx-auto px-4 sm:px-6 space-y-10 sm:space-y-12">
           {/* Üst Başlık Bloğu */}
           <div className="text-center max-w-2xl mx-auto space-y-3">
-            <div className="flex items-center justify-center gap-3 text-[11px] font-bold tracking-[0.22em] uppercase text-[#4d6358]">
-              <span className="hidden sm:block w-14 h-px bg-[#cfc2ae]" />
+            <div className="flex items-center justify-center gap-3 text-[11px] font-bold tracking-[0.22em] uppercase text-[#f5cb62]">
+              <span className="hidden sm:block w-14 h-px bg-[#f5cb62]/40" />
               <span>DIET BOX &bull; BESLENME PROGRAMLARI</span>
-              <span className="hidden sm:block w-14 h-px bg-[#cfc2ae]" />
+              <span className="hidden sm:block w-14 h-px bg-[#f5cb62]/40" />
             </div>
 
-            <h2 className="font-serif text-3xl sm:text-5xl font-bold text-[#1d3228] leading-[1.15] tracking-tight">
+            <h2 className="font-serif text-3xl sm:text-5xl font-bold text-white leading-[1.15] tracking-tight">
               İhtiyacına Uygun Beslenme
               <br className="hidden sm:block" /> Programını Keşfet.
             </h2>
 
-            <p className="text-xs sm:text-sm text-[#586b61] font-medium max-w-xl mx-auto">
+            <p className="text-xs sm:text-sm text-emerald-100/85 font-medium max-w-xl mx-auto">
               Her gün taze hazırlanan, yaşam tarzına ve hedeflerine uygun beslenme çözümleri.
             </p>
           </div>
 
-          {/* 2x2 Kartlar (Daire Görselli) */}
+          {/* 2x2 Kartlar (Krem Kart + Beyaz Çerçeveli Daire Görsel) */}
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 sm:gap-7">
             {programCards.map((card) => (
               <Link
                 key={card.num}
                 href={card.href}
-                className="group bg-[#faf7f2]/95 hover:bg-white rounded-[2rem] p-6 sm:p-7 border border-[#e7decf] shadow-[0_12px_35px_rgba(29,50,40,0.06)] hover:shadow-[0_20px_45px_rgba(29,50,40,0.12)] transition duration-300 flex flex-col sm:flex-row items-center gap-6 sm:gap-7"
+                className="group bg-[#faf7f2]/95 hover:bg-white rounded-[2rem] p-6 sm:p-7 border border-white/25 shadow-[0_18px_40px_rgba(0,0,0,0.18)] hover:shadow-[0_24px_50px_rgba(0,0,0,0.26)] transition duration-300 flex flex-col sm:flex-row items-center gap-6 sm:gap-7"
               >
                 {/* Sol: Beyaz Çerçeveli Daire Görsel */}
-                <div className="shrink-0 w-40 h-40 sm:w-44 sm:h-44 rounded-full p-2 bg-white shadow-[0_14px_30px_rgba(29,50,40,0.14)] ring-1 ring-[#e6dccb] group-hover:scale-105 transition duration-300">
+                <div className="shrink-0 w-40 h-40 sm:w-44 sm:h-44 rounded-full p-2 bg-white shadow-[0_14px_30px_rgba(29,50,40,0.16)] ring-1 ring-[#e6dccb] group-hover:scale-105 transition duration-300">
                   <img
                     src={card.image}
                     alt={card.title}
@@ -209,7 +209,7 @@ export default async function HomePage() {
                     {card.desc}
                   </p>
                   <div className="pt-2">
-                    <span className="inline-flex items-center gap-2 bg-[#253b31] group-hover:bg-[#51a885] text-white text-xs font-bold px-5 py-2.5 rounded-full shadow-sm transition">
+                    <span className="inline-flex items-center gap-2 bg-[#1d4536] group-hover:bg-[#51a885] text-white text-xs font-bold px-5 py-2.5 rounded-full shadow-sm transition">
                       Programı Keşfet
                       <ArrowRight className="w-3.5 h-3.5 transition-transform group-hover:translate-x-0.5" />
                     </span>
