@@ -47,50 +47,42 @@ export default async function HomePage() {
   const proteinPkg = findPkg(packageList, ['protein+', 'protein', 'sporcu']) || packageList[2]
   const ofisPkg = findPkg(packageList, ['ofis', 'salata', 'kahvaltı']) || packageList[3]
 
-  const goalBlocks = [
+  const programCards = [
     {
-      title: 'Dengeli Beslen & Zayıfla',
-      desc: 'Kalorisi hesaplanmış, aç kalmadan sürdürülebilir kilo kontrolü sağlayan 3 ana + 2 ara öğün programlarımızla tanışın.',
+      num: '01.',
+      title: 'Dengeli Beslenme & Zayıflama',
+      desc: 'Günlük ihtiyaçlarına uygun, porsiyon kontrollü ve dengeli öğünler.',
       href: zayiflamaPkg ? `/paketler/${zayiflamaPkg.slug}` : '/paketler',
       image:
         zayiflamaPkg?.cover_image ||
         'https://www.dietboxtr.com/wp-content/uploads/2020/07/dietbox-19.jpg',
-      bgClass: 'bg-[#2f7d5f] text-white',
-      descClass: 'text-emerald-50/90',
-      btnClass: 'bg-[#f6f1e7] text-[#153529] hover:bg-white',
     },
     {
-      title: 'Hızlı Arınma & Detoks',
-      desc: 'Ödem atmak, sindirimi rahatlatmak ve yenilenmek için 21 günlük programlar, katı & sıvı detokslar ve taze juice setleri.',
+      num: '02.',
+      title: 'Hafifleme & Yenilenme',
+      desc: 'Vücudunu yenileyecek hafif, arındırıcı ve doğal öğünler.',
       href: detoksPkg ? `/paketler/${detoksPkg.slug}` : '/paketler',
       image:
         detoksPkg?.cover_image ||
         'https://www.dietboxtr.com/wp-content/uploads/2020/07/dietbox-19.jpg',
-      bgClass: 'bg-[#d9604c] text-white',
-      descClass: 'text-orange-50/90',
-      btnClass: 'bg-[#f6f1e7] text-[#7c2317] hover:bg-white',
     },
     {
+      num: '03.',
       title: 'Yüksek Protein & Sporcu',
-      desc: 'Aktif yaşamı ve antrenman performansını destekleyen yüksek proteinli, kompleks karbonhidrat ve lif dengeli menüler.',
+      desc: 'Aktif yaşamını destekleyen yüksek protein odaklı menüler.',
       href: proteinPkg ? `/paketler/${proteinPkg.slug}` : '/paketler',
       image:
         proteinPkg?.cover_image ||
         'https://www.dietboxtr.com/wp-content/uploads/2020/07/dietbox-19.jpg',
-      bgClass: 'bg-[#143328] text-white',
-      descClass: 'text-emerald-100/85',
-      btnClass: 'bg-[#eab130] text-slate-950 hover:bg-[#f5cb62]',
     },
     {
-      title: 'Ofis & Pratik Tek Öğün',
-      desc: 'Yoğun iş günlerinde dışarıdan sağlıksız sipariş yerine diyetisyen kontrolünde hazırlanmış pratik ofis ve tek öğün paketleri.',
+      num: '04.',
+      title: 'Ofis & Pratik Öğün',
+      desc: 'Yoğun günlerinde sağlıklı, taze ve pratik beslenme çözümleri.',
       href: ofisPkg ? `/paketler/${ofisPkg.slug}` : '/paketler',
       image:
         ofisPkg?.cover_image ||
         'https://www.dietboxtr.com/wp-content/uploads/2020/07/dietbox-19.jpg',
-      bgClass: 'bg-[#efe6d5] text-[#153529]',
-      descClass: 'text-[#3f574d]',
-      btnClass: 'bg-[#153529] text-white hover:bg-[#2f7d5f]',
     },
   ]
 
@@ -102,7 +94,7 @@ export default async function HomePage() {
       {/* %100 Tam Ekran Hero Slider */}
       <HeroSlider slides={slides} />
 
-      {/* Hero'ya Bitişik Koyu Zümrüt Güven Şeridi (Boşluğu Kaldırır) */}
+      {/* Hero'ya Bitişik Koyu Zümrüt Güven Şeridi */}
       <section className="w-full bg-[#0d1f18] text-white border-t border-white/10">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 py-4 grid grid-cols-2 lg:grid-cols-4 gap-4">
           <div className="flex items-center gap-3">
@@ -151,51 +143,81 @@ export default async function HomePage() {
         </div>
       </section>
 
-      {/* Kayan Yuvarlak Tabaklı "Yemeklerimiz" Vitrini */}
+      {/* Kayan Yuvarlak Tabaklı "Paketlerimiz" Vitrini */}
       <HomePlatesStrip packages={packageList} />
 
-      {/* Renkli 2x2 Hedef Paket Vitrin Blokları */}
-      <section className="w-full">
-        <div className="bg-[#182924] text-white py-5 px-4 text-center">
-          <h2 className="text-lg sm:text-2xl font-black tracking-tight">
-            Paketini Seç, Hemen Başlayalım
-          </h2>
-        </div>
+      {/* İhtiyacına Uygun Beslenme Programını Keşfet (Editorial 2x2 Daire Görselli Vitrin) */}
+      <section className="relative w-full bg-gradient-to-b from-[#f3ece2] via-[#f5efe6] to-[#efe7db] border-b border-[#e5dac9] py-14 sm:py-20 overflow-hidden">
+        {/* Sağ Üst Köşe Yumuşak Botanik Yaprak Silueti */}
+        <svg
+          aria-hidden="true"
+          viewBox="0 0 240 240"
+          className="pointer-events-none select-none absolute -top-6 -right-8 w-56 h-56 sm:w-72 sm:h-72 text-[#3a5a40]/[0.11] blur-[1px]"
+          fill="currentColor"
+        >
+          <path d="M225 18C170 28 132 62 118 110c46-12 86-45 107-92z" />
+          <path d="M236 78c-44 6-79 31-97 68 39-5 75-28 97-68z" />
+          <path d="M180 6c-34 26-52 62-48 102 32-24 51-60 48-102z" />
+          <path d="M220 140c-30 10-55 32-68 62 28-8 54-30 68-62z" />
+        </svg>
 
-        <div className="grid grid-cols-1 md:grid-cols-2">
-          {goalBlocks.map((block, idx) => (
-            <div
-              key={idx}
-              className={`${block.bgClass} p-8 sm:p-12 lg:p-14 flex flex-col sm:flex-row items-center justify-between gap-7 overflow-hidden group`}
-            >
-              <div className="space-y-4 max-w-sm text-center sm:text-left">
-                <h3 className="text-2xl sm:text-3xl font-black leading-tight">{block.title}</h3>
-                <p className={`text-xs sm:text-sm leading-relaxed ${block.descClass}`}>
-                  {block.desc}
-                </p>
-                <div className="pt-1">
-                  <Link
-                    href={block.href}
-                    className={`inline-flex items-center gap-2 font-extrabold text-xs sm:text-sm px-6 py-3 rounded-full shadow-md transition ${block.btnClass}`}
-                  >
-                    Paketi İncele
-                    <ArrowRight className="w-4 h-4" />
-                  </Link>
-                </div>
-              </div>
-
-              <Link
-                href={block.href}
-                className="shrink-0 w-44 h-44 sm:w-52 sm:h-52 lg:w-56 lg:h-56 rounded-full p-2.5 bg-white shadow-[0_20px_50px_rgba(0,0,0,0.22)] group-hover:scale-105 transition duration-300"
-              >
-                <img
-                  src={block.image}
-                  alt={block.title}
-                  className="w-full h-full rounded-full object-cover"
-                />
-              </Link>
+        <div className="relative max-w-6xl mx-auto px-4 sm:px-6 space-y-10 sm:space-y-12">
+          {/* Üst Başlık Bloğu */}
+          <div className="text-center max-w-2xl mx-auto space-y-3">
+            <div className="flex items-center justify-center gap-3 text-[11px] font-bold tracking-[0.22em] uppercase text-[#4d6358]">
+              <span className="hidden sm:block w-14 h-px bg-[#cfc2ae]" />
+              <span>DIET BOX &bull; BESLENME PROGRAMLARI</span>
+              <span className="hidden sm:block w-14 h-px bg-[#cfc2ae]" />
             </div>
-          ))}
+
+            <h2 className="font-serif text-3xl sm:text-5xl font-bold text-[#1d3228] leading-[1.15] tracking-tight">
+              İhtiyacına Uygun Beslenme
+              <br className="hidden sm:block" /> Programını Keşfet.
+            </h2>
+
+            <p className="text-xs sm:text-sm text-[#586b61] font-medium max-w-xl mx-auto">
+              Her gün taze hazırlanan, yaşam tarzına ve hedeflerine uygun beslenme çözümleri.
+            </p>
+          </div>
+
+          {/* 2x2 Kartlar (Daire Görselli) */}
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 sm:gap-7">
+            {programCards.map((card) => (
+              <Link
+                key={card.num}
+                href={card.href}
+                className="group bg-[#faf7f2]/95 hover:bg-white rounded-[2rem] p-6 sm:p-7 border border-[#e7decf] shadow-[0_12px_35px_rgba(29,50,40,0.06)] hover:shadow-[0_20px_45px_rgba(29,50,40,0.12)] transition duration-300 flex flex-col sm:flex-row items-center gap-6 sm:gap-7"
+              >
+                {/* Sol: Beyaz Çerçeveli Daire Görsel */}
+                <div className="shrink-0 w-40 h-40 sm:w-44 sm:h-44 rounded-full p-2 bg-white shadow-[0_14px_30px_rgba(29,50,40,0.14)] ring-1 ring-[#e6dccb] group-hover:scale-105 transition duration-300">
+                  <img
+                    src={card.image}
+                    alt={card.title}
+                    className="w-full h-full rounded-full object-cover"
+                  />
+                </div>
+
+                {/* Sağ: Numara + Başlık + Açıklama + Buton */}
+                <div className="flex-1 text-center sm:text-left space-y-2.5">
+                  <span className="text-xs font-extrabold tracking-wider text-[#51a885] block">
+                    {card.num}
+                  </span>
+                  <h3 className="font-serif text-xl sm:text-2xl font-bold text-[#1d3228] leading-snug group-hover:text-[#2f7d5f] transition">
+                    {card.title}
+                  </h3>
+                  <p className="text-xs sm:text-sm text-[#5c6f65] leading-relaxed">
+                    {card.desc}
+                  </p>
+                  <div className="pt-2">
+                    <span className="inline-flex items-center gap-2 bg-[#253b31] group-hover:bg-[#51a885] text-white text-xs font-bold px-5 py-2.5 rounded-full shadow-sm transition">
+                      Programı Keşfet
+                      <ArrowRight className="w-3.5 h-3.5 transition-transform group-hover:translate-x-0.5" />
+                    </span>
+                  </div>
+                </div>
+              </Link>
+            ))}
+          </div>
         </div>
       </section>
 
