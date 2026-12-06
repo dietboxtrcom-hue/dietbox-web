@@ -21,11 +21,17 @@ interface Props {
 
 export default function SiteHeader({ menus }: Props) {
   const [mobileOpen, setMobileOpen] = useState(false)
+  const [openMobileMenuId, setOpenMobileMenuId] = useState<string | number | null>(null)
   const [scrolled, setScrolled] = useState(false)
   const [authUser, setAuthUser] = useState<any>(null)
   const [cartCount, setCartCount] = useState(0)
 
   const topMenus = (menus || []).filter((m) => !m.parent_id && m.is_active)
+
+  const closeMobileMenu = () => {
+    setMobileOpen(false)
+    setOpenMobileMenuId(null)
+  }
 
   useEffect(() => {
     const onScroll = () => setScrolled(window.scrollY > 12)
@@ -172,47 +178,89 @@ export default function SiteHeader({ menus }: Props) {
           </Link>
 
           <button
-            onClick={() => setMobileOpen(!mobileOpen)}
-            className="lg:hidden p-2 rounded-full border border-slate-200 text-slate-700"
+            type="button"
+            onClick={() => (mobileOpen ? closeMobileMenu() : setMobileOpen(true))}
+            className="lg:hidden p-2 rounded-full border border-slate-200 text-slate-700 cursor-pointer"
+            aria-label="Menüyü Aç/Kapat"
           >
             {mobileOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
           </button>
         </div>
       </div>
 
-      {/* Mobil Menü */}
+      {/* Mobil Menü (Alt Menüler Varsayılan Kapalı / Akordeon) */}
       {mobileOpen && (
-        <div className="lg:hidden bg-white border-t border-slate-100 px-5 py-5 space-y-3 shadow-xl">
+        <div className="lg:hidden bg-white border-t border-slate-100 px-5 py-4 space-y-1 shadow-xl max-h-[calc(100vh-5rem)] overflow-y-auto">
           {topMenus.map((parent) => {
             const children = (menus || []).filter(
               (c) => c.parent_id === parent.id && c.is_active
             )
-            return (
-              <div key={parent.id} className="space-y-1">
+
+            if (children.length === 0) {
+              return (
                 <Link
+                  key={parent.id}
                   href={parent.url}
-                  onClick={() => setMobileOpen(false)}
-                  className="block font-bold text-sm text-slate-900 py-1.5"
+                  onClick={closeMobileMenu}
+                  className="block font-bold text-sm text-slate-900 py-2.5 border-b border-slate-100 last:border-b-0"
                 >
                   {parent.title}
                 </Link>
-                {children.map((ch) => (
-                  <Link
-                    key={ch.id}
-                    href={ch.url}
-                    onClick={() => setMobileOpen(false)}
-                    className="block pl-4 text-xs text-slate-500 py-1"
-                  >
-                    {ch.title}
-                  </Link>
-                ))}
+              )
+            }
+
+            const isOpen = openMobileMenuId === parent.id
+            const hasOwnPage =
+              Boolean(parent.url) &&
+              parent.url !== '#' &&
+              !children.some((ch) => ch.url === parent.url)
+
+            return (
+              <div key={parent.id} className="border-b border-slate-100 last:border-b-0">
+                <button
+                  type="button"
+                  onClick={() => setOpenMobileMenuId(isOpen ? null : parent.id)}
+                  className="w-full flex items-center justify-between font-bold text-sm text-slate-900 py-2.5 text-left cursor-pointer"
+                >
+                  <span>{parent.title}</span>
+                  <ChevronDown
+                    className={`w-4 h-4 text-slate-400 transition-transform duration-200 ${
+                      isOpen ? 'rotate-180 text-[#51a885]' : ''
+                    }`}
+                  />
+                </button>
+
+                {isOpen && (
+                  <div className="pl-3 pb-3 space-y-1">
+                    {hasOwnPage && (
+                      <Link
+                        href={parent.url}
+                        onClick={closeMobileMenu}
+                        className="block text-xs font-bold text-[#21503e] py-1.5"
+                      >
+                        Tüm {parent.title}
+                      </Link>
+                    )}
+                    {children.map((ch) => (
+                      <Link
+                        key={ch.id}
+                        href={ch.url}
+                        onClick={closeMobileMenu}
+                        className="block text-xs font-medium text-slate-600 hover:text-[#51a885] py-1.5"
+                      >
+                        {ch.title}
+                      </Link>
+                    ))}
+                  </div>
+                )}
               </div>
             )
           })}
+
           <div className="pt-3 border-t border-slate-100 grid grid-cols-2 gap-2">
             <Link
               href="/#kalori-sihirbazi"
-              onClick={() => setMobileOpen(false)}
+              onClick={closeMobileMenu}
               className="bg-slate-100 text-slate-900 font-bold text-xs py-3 rounded-xl flex items-center justify-center gap-1.5"
             >
               <PineappleIcon className="w-3.5 h-3.5" />
@@ -220,7 +268,7 @@ export default function SiteHeader({ menus }: Props) {
             </Link>
             <Link
               href={authUser ? '/hesabim' : '/giris'}
-              onClick={() => setMobileOpen(false)}
+              onClick={closeMobileMenu}
               className="bg-[#0d1f18] text-white font-bold text-xs py-3 rounded-xl text-center"
             >
               {authUser ? 'Profilim' : 'Giriş Yap / Üye Ol'}
