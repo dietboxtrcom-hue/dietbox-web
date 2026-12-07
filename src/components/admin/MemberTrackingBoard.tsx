@@ -48,6 +48,16 @@ const WEEKDAY_NAMES: Record<number, string> = {
   6: 'Cmt',
 }
 
+function normalizeSearchTR(val?: string | null): string {
+  return String(val || '')
+    .replace(/İ/g, 'i')
+    .replace(/I/g, 'i')
+    .replace(/ı/g, 'i')
+    .toLocaleLowerCase('tr-TR')
+    .replace(/\u0307/g, '')
+    .trim()
+}
+
 function formatDateTR(dateStr?: string | null): string {
   if (!dateStr) return '-'
   try {
@@ -309,19 +319,19 @@ export default function MemberTrackingBoard({
       }
     }
 
-    const q = search.trim().toLowerCase()
+    const q = normalizeSearchTR(search)
     if (q) {
       list = list.filter(
         (o) =>
-          (o.order_number || '').toLowerCase().includes(q) ||
-          (o.customer_name || '').toLowerCase().includes(q) ||
-          (o.customer_phone || '').toLowerCase().includes(q) ||
-          (o.shortPackage || '').toLowerCase().includes(q) ||
-          (o.previousShortPackage || '').toLowerCase().includes(q) ||
-          (o.order_note || '').toLowerCase().includes(q) ||
-          (o.courier_note || '').toLowerCase().includes(q) ||
-          (o.dietitian_note || '').toLowerCase().includes(q) ||
-          (o.special_ops_note || '').toLowerCase().includes(q)
+          normalizeSearchTR(o.order_number).includes(q) ||
+          normalizeSearchTR(o.customer_name).includes(q) ||
+          normalizeSearchTR(o.customer_phone).includes(q) ||
+          normalizeSearchTR(o.shortPackage).includes(q) ||
+          normalizeSearchTR(o.previousShortPackage).includes(q) ||
+          normalizeSearchTR(o.order_note).includes(q) ||
+          normalizeSearchTR(o.courier_note).includes(q) ||
+          normalizeSearchTR(o.dietitian_note).includes(q) ||
+          normalizeSearchTR(o.special_ops_note).includes(q)
       )
     }
 

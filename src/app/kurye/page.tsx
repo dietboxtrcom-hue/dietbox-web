@@ -19,6 +19,7 @@ import {
 
 interface BlueCabRow {
   id: string
+  deliveryId: string
   sira: number
   semt: string
   saat: string
@@ -30,6 +31,16 @@ interface BlueCabRow {
   isTempAddress: boolean
   isAddressChanged: boolean
   packageQuantity: number
+}
+
+function normalizeSearchTR(val?: string | null): string {
+  return String(val || '')
+    .replace(/İ/g, 'i')
+    .replace(/I/g, 'i')
+    .replace(/ı/g, 'i')
+    .toLocaleLowerCase('tr-TR')
+    .replace(/\u0307/g, '')
+    .trim()
 }
 
 function formatDateTR(dateStr: string): string {
@@ -79,7 +90,7 @@ export default function KuryeBlueCabExportPage() {
         .in('status', ['scheduled', 'preparing', 'delivered'])
 
       if (!error) {
-        setDeliveries(data || [])
+        setDeliveries((data || []).filter((d: any) => !d.orders?.is_archived))
         setOverrides({})
       }
     } finally {
@@ -104,12 +115,21 @@ export default function KuryeBlueCabExportPage() {
       )
     })
 
-    return sorted.map((item, idx) => {
+    const expanded: BlueCabRow[] = []
+    let rowCounter = 1
+
+    for (const item of sorted) {
       const order = item.orders || {}
       const tempChanges = order.temp_address_changes || {}
+      const tempNotes = order.temp_address_notes || {}
+
       const tempAddr =
         typeof tempChanges === 'object' && tempChanges[selectedDate]
           ? String(tempChanges[selectedDate]).trim()
+          : ''
+      const tempNote =
+        typeof tempNotes === 'object' && tempNotes[selectedDate]
+          ? String(tempNotes[selectedDate]).trim()
           : ''
 
       const neigh = String(order.neighborhood_name || '').trim()
@@ -122,53 +142,66 @@ export default function KuryeBlueCabExportPage() {
 
       const isAddressChanged = Boolean(tempAddr) || isAddressRecentlyChanged(order, selectedDate)
 
-      const qty = Number(item.package_quantity || 1)
       const noteParts: string[] = []
-      if (qty > 1) noteParts.push(`${qty} PAKET (C.TESİ ÇİFT)`)
+      if (tempNote) {
+        noteParts.push(tempNote)
+      }
       if (order.courier_note && String(order.courier_note).trim()) {
-        noteParts.push(String(order.courier_note).trim())
+        const baseCourierNote = String(order.courier_note).trim()
+        if (!tempNote || baseCourierNote !== tempNote) {
+          noteParts.push(baseCourierNote)
+        }
       }
 
       const defaultNot = noteParts.join(' • ')
-      const ov = overrides[item.id] || {}
+      const qty = Math.max(1, Number(item.package_quantity || 1))
 
-      return {
-        id: item.id,
-        sira: idx + 1,
-        semt: String(order.district_name || '').trim().toLocaleUpperCase('tr-TR'),
-        saat: ov.saat !== undefined ? ov.saat : '',
-        adSoyad: String(order.customer_name || '').trim().toLocaleUpperCase('tr-TR'),
-        tel: String(order.customer_phone || '').trim(),
-        adres: combinedAddr,
-        not: ov.not !== undefined ? ov.not : defaultNot,
-        firma: 'DİETBOX',
-        isTempAddress: Boolean(tempAddr),
-        isAddressChanged,
-        packageQuantity: qty,
+      // 2 paket alan üyeler (Ece Ateş, Cumartesi çift paket vb.) alt alta ayrı satır olarak yazılır
+      for (let copyIdx = 0; copyIdx < qty; copyIdx++) {
+        const rowId = qty > 1 ? `${item.id}-${copyIdx + 1}` : String(item.id)
+        const ov = overrides[rowId] || {}
+
+        expanded.push({
+          id: rowId,
+          deliveryId: String(item.id),
+          sira: rowCounter++,
+          semt: String(order.district_name || '').trim().toLocaleUpperCase('tr-TR'),
+          saat: ov.saat !== undefined ? ov.saat : '',
+          adSoyad: String(order.customer_name || '').trim().toLocaleUpperCase('tr-TR'),
+          tel: String(order.customer_phone || '').trim(),
+          adres: combinedAddr,
+          not: ov.not !== undefined ? ov.not : defaultNot,
+          firma: 'DİETBOX',
+          isTempAddress: Boolean(tempAddr),
+          isAddressChanged,
+          packageQuantity: 1,
+        })
       }
-    })
+    }
+
+    return expanded
   }, [deliveries, selectedDate, overrides])
 
   const filteredRows = useMemo(() => {
-    const q = search.trim().toLocaleLowerCase('tr-TR')
+    const q = normalizeSearchTR(search)
     if (!q) return rows
     return rows.filter(
       (r) =>
-        r.semt.toLocaleLowerCase('tr-TR').includes(q) ||
-        r.adSoyad.toLocaleLowerCase('tr-TR').includes(q) ||
-        r.tel.toLocaleLowerCase('tr-TR').includes(q) ||
-        r.adres.toLocaleLowerCase('tr-TR').includes(q) ||
-        r.not.toLocaleLowerCase('tr-TR').includes(q)
+        normalizeSearchTR(r.semt).includes(q) ||
+        normalizeSearchTR(r.adSoyad).includes(q) ||
+        normalizeSearchTR(r.tel).includes(q) ||
+        normalizeSearchTR(r.adres).includes(q) ||
+        normalizeSearchTR(r.not).includes(q)
     )
   }, [rows, search])
 
-  const totalPackages = useMemo(
-    () => rows.reduce((sum, r) => sum + r.packageQuantity, 0),
+  const uniqueDeliveryCount = useMemo(
+    () => new Set(rows.map((r) => r.deliveryId)).size,
     [rows]
   )
 
   const changedAddressCount = useMemo(
-    () => rows.filter((r) => r.isAddressChanged).length,
+    () => new Set(rows.filter((r) => r.isAddressChanged).map((r) => r.deliveryId)).size,
     [rows]
   )
 
@@ -242,7 +275,8 @@ export default function KuryeBlueCabExportPage() {
         row.height = 22
 
         row.eachCell({ includeEmpty: true }, (cell, colNumber) => {
-          const highlightCell = r.isAddressChanged && (colNumber === 2 || colNumber === 4 || colNumber === 6)
+          const highlightCell =
+            r.isAddressChanged && (colNumber === 2 || colNumber === 4 || colNumber === 6)
 
           cell.font = {
             name: 'Calibri',
@@ -361,7 +395,7 @@ export default function KuryeBlueCabExportPage() {
 
           <div className="flex flex-wrap items-center gap-2.5">
             <div className="bg-emerald-50 border border-emerald-200 px-3.5 py-2 rounded-xl text-xs font-bold text-emerald-900">
-              {rows.length} Adres • {totalPackages} Paket (DİETBOX)
+              {uniqueDeliveryCount} Adres • {rows.length} Paket (DİETBOX)
             </div>
 
             {changedAddressCount > 0 && (
@@ -440,7 +474,7 @@ export default function KuryeBlueCabExportPage() {
                     <td className="p-2.5 text-slate-800 font-medium">
                       {row.isTempAddress ? (
                         <span className="inline-block mr-1.5 bg-indigo-600 text-white text-[10px] font-extrabold px-1.5 py-0.5 rounded">
-                          1 Günlük Adres
+                          Özel Gün Adresi
                         </span>
                       ) : row.isAddressChanged ? (
                         <span className="inline-block mr-1.5 bg-amber-600 text-white text-[10px] font-extrabold px-1.5 py-0.5 rounded">
