@@ -194,7 +194,16 @@ export default function MemberTrackingBoard({
 
       const dietitianSummary = extractDietitianAndCalorieNote(o)
       const isFixedCalorie = isFixedCaloriePackage(o)
-      const needsCalorie = !isFixedCalorie && dietitianSummary === '-'
+      const summaryLower = dietitianSummary.toLocaleLowerCase('tr-TR')
+      const hasCalorieNumber = /\b\d{3,4}\b/.test(summaryLower)
+      const isPendingDietitian =
+        !hasCalorieNumber &&
+        (summaryLower.includes('diyetisyen') ||
+          summaryLower.includes('belirlesin') ||
+          summaryLower.includes('belirlenecek') ||
+          summaryLower.includes('seçsin') ||
+          summaryLower.includes('secsin'))
+      const needsCalorie = !isFixedCalorie && (dietitianSummary === '-' || isPendingDietitian)
 
       return {
         ...o,
@@ -602,13 +611,13 @@ export default function MemberTrackingBoard({
                   </td>
 
                   <td className="p-3 max-w-xs space-y-1">
-                    {o.dietitianSummary !== '-' ? (
+                    {o.needsCalorie ? (
+                      <span className="inline-block bg-amber-100 text-amber-900 border border-amber-300 px-2 py-0.5 rounded font-bold text-[10px]">
+                        {o.dietitianSummary !== '-' ? o.dietitianSummary : 'Kalori Girilmedi'}
+                      </span>
+                    ) : o.dietitianSummary !== '-' ? (
                       <span className="block font-semibold text-emerald-800">
                         {o.dietitianSummary}
-                      </span>
-                    ) : o.needsCalorie ? (
-                      <span className="inline-block bg-amber-100 text-amber-900 border border-amber-300 px-2 py-0.5 rounded font-bold text-[10px]">
-                        Kalori Girilmedi
                       </span>
                     ) : (
                       <span className="text-[11px] text-slate-400">Sabit Kalori</span>
