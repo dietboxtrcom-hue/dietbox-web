@@ -72,6 +72,9 @@ export async function POST(request: Request) {
       invoiceType,
       invoiceDetails,
       quantity = 1,
+      couponCode = null,
+      discountTotal = 0,
+      incrementCouponUsage = false,
     } = body
 
     // Saf Juice paketlerinde maksimum 3 gün ve her gün 1 paket kuralı
@@ -129,10 +132,27 @@ export async function POST(request: Request) {
         order_note: orderNote || null,
         invoice_type: invoiceType,
         invoice_details: invoiceDetails || {},
+        coupon_code: couponCode ? String(couponCode).trim().toLocaleUpperCase('tr-TR') : null,
+        discount_total: Number(discountTotal || 0),
         status: isPendingPayment ? 'pending_payment' : 'active',
       })
       .select('*')
       .single()
+
+    if (createdOrder && couponCode && incrementCouponUsage) {
+      const cleanCode = String(couponCode).trim().toLocaleUpperCase('tr-TR')
+      const { data: cRow } = await supabase
+        .from('coupons')
+        .select('id, used_count')
+        .ilike('code', cleanCode)
+        .single()
+      if (cRow?.id) {
+        await supabase
+          .from('coupons')
+          .update({ used_count: Number(cRow.used_count || 0) + 1 })
+          .eq('id', cRow.id)
+      }
+    }
 
     if (orderError || !createdOrder) {
       return NextResponse.json(

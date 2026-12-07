@@ -859,6 +859,79 @@ export async function POST(request: Request) {
       return NextResponse.json({ success: true })
     }
 
+    // 13. KUPON KODLARI YÖNETİMİ
+    if (action === 'list_coupons') {
+      const { data, error } = await supabase
+        .from('coupons')
+        .select('*')
+        .order('created_at', { ascending: false })
+      if (error) throw error
+      return NextResponse.json({ coupons: data || [] })
+    }
+
+    if (action === 'save_coupon') {
+      const {
+        id,
+        code,
+        description,
+        discount_type,
+        discount_value,
+        min_order_amount,
+        max_discount_amount,
+        usage_limit,
+        usage_limit_per_user,
+        starts_at,
+        expires_at,
+        included_package_ids,
+        excluded_package_ids,
+        excluded_keywords,
+        is_active,
+      } = payload
+
+      const rec = {
+        code: String(code || '').trim().toLocaleUpperCase('tr-TR'),
+        description: (description || '').trim(),
+        discount_type: discount_type === 'fixed' ? 'fixed' : 'percent',
+        discount_value: Number(discount_value || 0),
+        min_order_amount: Number(min_order_amount || 0),
+        max_discount_amount:
+          max_discount_amount !== '' && max_discount_amount != null
+            ? Number(max_discount_amount)
+            : null,
+        usage_limit: usage_limit !== '' && usage_limit != null ? Number(usage_limit) : null,
+        usage_limit_per_user:
+          usage_limit_per_user !== '' && usage_limit_per_user != null
+            ? Number(usage_limit_per_user)
+            : null,
+        starts_at: starts_at || null,
+        expires_at: expires_at || null,
+        included_package_ids: Array.isArray(included_package_ids) ? included_package_ids : [],
+        excluded_package_ids: Array.isArray(excluded_package_ids) ? excluded_package_ids : [],
+        excluded_keywords: Array.isArray(excluded_keywords) ? excluded_keywords : [],
+        is_active: is_active ?? true,
+        updated_at: new Date().toISOString(),
+      }
+
+      if (!rec.code) {
+        return NextResponse.json({ error: 'Kupon kodu boş olamaz.' }, { status: 400 })
+      }
+
+      if (id) {
+        const { error } = await supabase.from('coupons').update(rec).eq('id', id)
+        if (error) throw error
+      } else {
+        const { error } = await supabase.from('coupons').insert(rec)
+        if (error) throw error
+      }
+      return NextResponse.json({ success: true })
+    }
+
+    if (action === 'delete_coupon') {
+      const { error } = await supabase.from('coupons').delete().eq('id', payload.id)
+      if (error) throw error
+      return NextResponse.json({ success: true })
+    }
+
     return NextResponse.json({ error: 'Geçersiz işlem' }, { status: 400 })
   } catch (err: any) {
     return NextResponse.json({ error: err?.message || 'Sunucu hatası' }, { status: 500 })

@@ -145,6 +145,20 @@ export default function CheckoutPage() {
     }[]
   >([])
 
+  // Kupon Kodu State
+  const [couponInput, setCouponInput] = useState('')
+  const [appliedCoupon, setAppliedCoupon] = useState<{
+    code: string
+    description?: string
+    discount_type: 'percent' | 'fixed'
+    discount_value: number
+    discountTotal: number
+    excludedItemTitles: string[]
+    itemDiscounts: Record<string, number>
+  } | null>(null)
+  const [couponError, setCouponError] = useState('')
+  const [couponLoading, setCouponLoading] = useState(false)
+
   useEffect(() => {
     setMounted(true)
     const timer = setInterval(() => setNowTick(new Date()), 1000)
@@ -256,6 +270,61 @@ export default function CheckoutPage() {
   const handleRemoveCartItem = (cartItemId: string) => {
     const next = removeCartItem(cartItemId)
     setCartItems(next)
+    setAppliedCoupon(null)
+    setCouponError('')
+  }
+
+  const discountTotal = appliedCoupon ? Number(appliedCoupon.discountTotal || 0) : 0
+  const finalGrandTotal = Math.max(
+    0,
+    Math.round((totals.grandTotal - discountTotal) * 100) / 100
+  )
+
+  const handleApplyCoupon = async () => {
+    if (!couponInput.trim() || cartItems.length === 0) return
+    setCouponLoading(true)
+    setCouponError('')
+    try {
+      const res = await fetch('/api/coupons/validate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          code: couponInput.trim(),
+          customerEmail: email.trim() || null,
+          customerPhone: phone.trim() || null,
+          items: cartItems.map((it) => ({
+            cartItemId: it.cartItemId,
+            packageId: it.packageId,
+            packageTitle: it.packageTitle,
+            eligibleAmount: Math.max(
+              0,
+              Number(it.priceBreakdown?.grandTotal || 0) -
+                Number(it.priceBreakdown?.logisticsFeeTotal || 0)
+            ),
+          })),
+        }),
+      })
+      const data = await res.json()
+      if (!res.ok) {
+        setAppliedCoupon(null)
+        setCouponError(data.error || 'Kupon geçersiz.')
+        return
+      }
+      setAppliedCoupon({
+        code: data.coupon.code,
+        description: data.coupon.description,
+        discount_type: data.coupon.discount_type,
+        discount_value: data.coupon.discount_value,
+        discountTotal: data.discountTotal,
+        excludedItemTitles: data.excludedItemTitles || [],
+        itemDiscounts: data.itemDiscounts || {},
+      })
+      setCouponInput(data.coupon.code)
+    } catch {
+      setCouponError('Kupon doğrulanırken hata oluştu.')
+    } finally {
+      setCouponLoading(false)
+    }
   }
 
   const countdown = useMemo(
@@ -474,7 +543,20 @@ export default function CheckoutPage() {
             packageSubtotal: item.priceBreakdown.packageSubtotal,
             logisticsFeeTotal: item.priceBreakdown.logisticsFeeTotal,
             addonsTotal: item.priceBreakdown.addonsTotal,
-            grandTotal: item.priceBreakdown.grandTotal,
+            grandTotal: Math.max(
+              0,
+              Math.round(
+                (Number(item.priceBreakdown.grandTotal) -
+                  Number(appliedCoupon?.itemDiscounts?.[item.cartItemId] || 0)) *
+                  100
+              ) / 100
+            ),
+            couponCode:
+              Number(appliedCoupon?.itemDiscounts?.[item.cartItemId] || 0) > 0
+                ? appliedCoupon?.code || null
+                : null,
+            discountTotal: Number(appliedCoupon?.itemDiscounts?.[item.cartItemId] || 0),
+            incrementCouponUsage: Boolean(appliedCoupon && i === 0),
             paymentMethod,
             heightCm,
             weightKg,
@@ -1399,10 +1481,70 @@ export default function CheckoutPage() {
                   <span className="font-bold">Özel Soğuk Zincir Kurye</span>
                 </div>
 
+                {/* KUPON KODU ALANI */}
+                <div className="pt-3 border-t border-slate-100 space-y-2">
+                  <div className="flex gap-2">
+                    <input
+                      type="text"
+                      placeholder="Kupon kodunuz (Örn: BORSA8)"
+                      value={couponInput}
+                      disabled={Boolean(appliedCoupon)}
+                      onChange={(e) => setCouponInput(e.target.value.toUpperCase())}
+                      className="flex-1 border border-slate-300 rounded-xl px-3 py-2 text-xs font-bold uppercase disabled:bg-slate-100"
+                    />
+                    {appliedCoupon ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setAppliedCoupon(null)
+                          setCouponInput('')
+                          setCouponError('')
+                        }}
+                        className="bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 font-bold text-xs px-3.5 py-2 rounded-xl cursor-pointer"
+                      >
+                        Kaldır
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        disabled={couponLoading || !couponInput.trim()}
+                        onClick={handleApplyCoupon}
+                        className="bg-slate-900 hover:bg-emerald-600 disabled:opacity-50 text-white font-bold text-xs px-4 py-2 rounded-xl cursor-pointer transition"
+                      >
+                        {couponLoading ? '...' : 'Uygula'}
+                      </button>
+                    )}
+                  </div>
+
+                  {couponError && (
+                    <p className="text-[11px] font-semibold text-red-600">{couponError}</p>
+                  )}
+
+                  {appliedCoupon && (
+                    <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-2.5 space-y-1 text-xs">
+                      <div className="flex justify-between text-emerald-800 font-bold">
+                        <span>
+                          Kupon İndirimi ({appliedCoupon.code}
+                          {appliedCoupon.discount_type === 'percent'
+                            ? ` • %${appliedCoupon.discount_value}`
+                            : ''}
+                          ):
+                        </span>
+                        <span>-{formatTRY(discountTotal)}</span>
+                      </div>
+                      {appliedCoupon.excludedItemTitles.length > 0 && (
+                        <p className="text-[10px] text-amber-800">
+                          Not: Kupon kapsamı dışındaki paketlere uygulanmadı.
+                        </p>
+                      )}
+                    </div>
+                  )}
+                </div>
+
                 <div className="flex justify-between items-baseline pt-3 border-t border-slate-200">
                   <span className="text-base font-extrabold text-slate-900">Genel Toplam</span>
                   <span className="text-2xl font-extrabold text-emerald-600">
-                    {formatTRY(totals.grandTotal)}
+                    {formatTRY(finalGrandTotal)}
                   </span>
                 </div>
               </div>

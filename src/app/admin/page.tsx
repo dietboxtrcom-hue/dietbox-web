@@ -19,6 +19,7 @@ import ManualOrderModal from '@/components/admin/ManualOrderModal'
 import OrderDetailModal from '@/components/admin/OrderDetailModal'
 import PopupManager from '@/components/admin/PopupManager'
 import AddonsManager from '@/components/admin/AddonsManager'
+import CouponsManager from '@/components/admin/CouponsManager'
 import NewsletterSubscribers from '@/components/admin/NewsletterSubscribers'
 import {
   LayoutDashboard,
@@ -75,6 +76,7 @@ type AdminSection =
   | 'dispatch'
   | 'products'
   | 'addons'
+  | 'coupons'
   | 'sliders'
   | 'popups'
   | 'suppliers'
@@ -871,6 +873,7 @@ export default function AdminDashboardPage() {
     { id: 'locations', label: 'İl / İlçe / Mahalle Lojistik', icon: MapPin, badge: neighborhoods.length },
     { id: 'products', label: 'Ürünler & Paket Fiyatları', icon: Package, badge: packages.length },
     { id: 'addons', label: 'Ek Ürünler (Add-ons)', icon: PlusCircle },
+    { id: 'coupons', label: 'Kupon Kodları', icon: Tag },
     { id: 'customers', label: 'Müşteriler & Mesajlar', icon: Users, badge: stats.customers.length },
     { id: 'logs', label: 'Aktivite & Gezinme Logları', icon: Activity, badge: activityLogs.length },
     { id: 'sliders', label: 'Anasayfa Slider (Resim/Video)', icon: Images, badge: sliders.length },
@@ -1178,7 +1181,9 @@ export default function AdminDashboardPage() {
                           </span>
                           {o.status === 'pending_payment' && (
                             <span className="ml-2 bg-amber-100 text-amber-900 border border-amber-300 text-[10px] font-extrabold px-2 py-0.5 rounded-full">
-                              Havale Onayı Bekliyor
+                              {o.payment_method === 'paytr'
+                                ? 'Kart Ödemesi Bekliyor (PayTR)'
+                                : 'Havale Onayı Bekliyor'}
                             </span>
                           )}
                           <p className="text-slate-500 mt-0.5">
@@ -1471,6 +1476,7 @@ export default function AdminDashboardPage() {
 
           {/* 3.5 EK ÜRÜNLER */}
           {activeSection === 'addons' && <AddonsManager />}
+          {activeSection === 'coupons' && <CouponsManager packages={packages} />}
 
           {/* 4. ANASAYFA SLIDER YÖNETİCİSİ */}
           {activeSection === 'sliders' && (
@@ -1721,7 +1727,9 @@ export default function AdminDashboardPage() {
                             <span className="text-xs text-slate-500">({order.customer_phone})</span>
                             {isPendingPayment && (
                               <span className="bg-amber-100 text-amber-900 border border-amber-300 text-[10px] font-extrabold px-2.5 py-0.5 rounded-full">
-                                Havale Onayı Bekliyor
+                                {order.payment_method === 'paytr'
+                                  ? 'Kart Ödemesi Bekliyor (PayTR)'
+                                  : 'Havale Onayı Bekliyor'}
                               </span>
                             )}
                             {order.status === 'active' && (
@@ -1761,7 +1769,7 @@ export default function AdminDashboardPage() {
                             {formatTRY(order.grand_total)}
                           </span>
 
-                          {isPendingPayment && !order.is_archived && (
+                          {isPendingPayment && !order.is_archived && order.payment_method !== 'paytr' && (
                             <button
                               type="button"
                               onClick={async () => {

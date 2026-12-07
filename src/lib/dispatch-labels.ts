@@ -161,25 +161,34 @@ function triggerThermalPrint(labels: EditableLabel[]) {
     .field-title {
       font-weight: 800;
     }
+    .field-title {
+      font-size: 10.5pt;
+      font-weight: 800;
+      text-transform: uppercase;
+    }
     .address-text {
       margin-top: 0.8mm;
-      font-size: 9pt;
-      font-weight: 600;
-      line-height: 1.28;
+      font-size: 10.5pt;
+      font-weight: 800;
+      line-height: 1.18;
+      text-transform: uppercase;
       word-break: break-word;
     }
     .note-box {
-      border: 1.2px solid #000000;
+      border: 1.5px solid #000000;
       border-radius: 1.5mm;
       padding: 1.2mm 1.8mm;
-      font-size: 8.2pt;
-      font-weight: 700;
-      line-height: 1.22;
+      font-size: 9.5pt;
+      font-weight: 800;
+      line-height: 1.18;
+      text-transform: uppercase;
       word-break: break-word;
     }
     .phone-box {
-      font-size: 10.5pt;
+      font-size: 11.5pt;
       font-weight: 800;
+      line-height: 1.18;
+      text-transform: uppercase;
       border-top: 1.5px solid #000000;
       padding-top: 1.8mm;
       margin-top: 1.8mm;
