@@ -27,7 +27,7 @@ interface Props {
   deliveries: any[]
   packages?: any[]
   onOpenManualOrder: () => void
-  onRefresh: () => void
+  onRefresh: () => void | Promise<void>
 }
 
 type BoardTab = 'ending' | 'starting' | 'frozen' | 'special' | 'balances'
@@ -87,7 +87,6 @@ function hasFixedDaysInTitle(title: string): boolean {
   return /\b\d+\s*(günlük|gunluk|gün|gun)\b/i.test(String(title || ''))
 }
 
-// Kalorisi sabit olan (diyetisyen kalori girişi gerektirmeyen) paketler
 function isFixedCaloriePackage(order: any): boolean {
   const t = String(order?.package_title || '').toLocaleLowerCase('tr-TR')
   if (!t) return false
@@ -122,10 +121,8 @@ function isFixedCaloriePackage(order: any): boolean {
 
   if (fixedKeywords.some((k) => t.includes(k))) return true
 
-  // 21 Günlük & Glutensiz 21
   if (/(^|\s|\()21(\s|günlük|gunluk|$|\))/.test(t)) return true
 
-  // 3, 5, 7 günlük katı / sıvı / bahar / yaz programları
   if (
     /\b(3|5|7)\s*(günlük|gunluk)\b/.test(t) &&
     (t.includes('katı') ||
@@ -181,6 +178,7 @@ export default function MemberTrackingBoard({
   const [tempAddrDate, setTempAddrDate] = useState('')
   const [selectedTempDates, setSelectedTempDates] = useState<string[]>([])
   const [tempAddrText, setTempAddrText] = useState('')
+  const [tempAddrNote, setTempAddrNote] = useState('')
   const [applyingTempAddr, setApplyingTempAddr] = useState(false)
 
   const todayStr = format(new Date(), 'yyyy-MM-dd')
@@ -342,7 +340,11 @@ export default function MemberTrackingBoard({
   }, [enrichedOrders, tab, scheduleFilter, search, todayStr])
 
   const openEditModal = (order: any) => {
-    setEditingOrder({ ...order })
+    setEditingOrder({
+      ...order,
+      temp_address_changes: { ...(order.temp_address_changes || {}) },
+      temp_address_notes: { ...(order.temp_address_notes || {}) },
+    })
     setShowConvertPackage(false)
     setConvertTargetPkg('')
     setConvertDays(String(order.remainingDays || order.duration_days || ''))
@@ -351,6 +353,7 @@ export default function MemberTrackingBoard({
     setTempAddrDate('')
     setSelectedTempDates([])
     setTempAddrText('')
+    setTempAddrNote('')
   }
 
   const getTargetTempDates = (): string[] => {
@@ -387,6 +390,7 @@ export default function MemberTrackingBoard({
     if (!editingOrder) return
     const datesToApply = getTargetTempDates()
     const cleanAddr = tempAddrText.trim()
+    const cleanNote = tempAddrNote.trim()
 
     if (datesToApply.length === 0) {
       alert('Lütfen en az bir tarih veya hafta günü seçin.')
@@ -400,6 +404,9 @@ export default function MemberTrackingBoard({
     setApplyingTempAddr(true)
     try {
       const nextTemp = { ...(editingOrder.temp_address_changes || {}) }
+      const nextTempNotes = { ...(editingOrder.temp_address_notes || {}) }
+      let lastServerOrder: any = null
+
       for (const dStr of datesToApply) {
         const res = await fetch('/api/admin/operations', {
           method: 'POST',
@@ -410,21 +417,40 @@ export default function MemberTrackingBoard({
               orderId: editingOrder.id,
               temp_address_date: dStr,
               temp_address_text: cleanAddr,
+              temp_address_note: cleanNote,
             },
           }),
         })
-        if (res.ok) {
-          nextTemp[dStr] = cleanAddr
+        const data = await res.json().catch(() => ({}))
+        if (!res.ok) {
+          alert(data.error || `${formatDateTR(dStr)} için kayıt yapılamadı.`)
+          return
+        }
+        if (data.order) lastServerOrder = data.order
+        nextTemp[dStr] = cleanAddr
+        if (cleanNote) {
+          nextTempNotes[dStr] = cleanNote
+        } else {
+          delete nextTempNotes[dStr]
         }
       }
+
       setEditingOrder((prev: any) =>
-        prev ? { ...prev, temp_address_changes: nextTemp } : prev
+        prev
+          ? {
+              ...prev,
+              ...(lastServerOrder || {}),
+              temp_address_changes: lastServerOrder?.temp_address_changes || nextTemp,
+              temp_address_notes: lastServerOrder?.temp_address_notes || nextTempNotes,
+            }
+          : prev
       )
       setTempAddrText('')
+      setTempAddrNote('')
       setTempAddrDate('')
       setSelectedTempDates([])
-      onRefresh()
-      alert(`${datesToApply.length} teslimat günü için özel adres kaydedildi!`)
+      await onRefresh()
+      alert(`${datesToApply.length} teslimat günü için özel adres ve not kaydedildi!`)
     } finally {
       setApplyingTempAddr(false)
     }
@@ -463,6 +489,7 @@ export default function MemberTrackingBoard({
       if (pendingDates.length > 0) {
         payload.temp_address_date = pendingDates[0]
         payload.temp_address_text = tempAddrText.trim()
+        payload.temp_address_note = tempAddrNote.trim()
       }
 
       const res = await fetch('/api/admin/operations', {
@@ -474,27 +501,30 @@ export default function MemberTrackingBoard({
         }),
       })
 
-      if (res.ok) {
-        // Birden fazla tarih seçildiyse kalan günleri sırayla işle
-        for (let i = 1; i < pendingDates.length; i++) {
-          await fetch('/api/admin/operations', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              action: 'update_order_ops',
-              payload: {
-                orderId: editingOrder.id,
-                temp_address_date: pendingDates[i],
-                temp_address_text: tempAddrText.trim(),
-              },
-            }),
-          })
-        }
-        setEditingOrder(null)
-        onRefresh()
-      } else {
-        alert('Güncelleme başarısız.')
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) {
+        alert(data.error || 'Güncelleme başarısız.')
+        return
       }
+
+      for (let i = 1; i < pendingDates.length; i++) {
+        await fetch('/api/admin/operations', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            action: 'update_order_ops',
+            payload: {
+              orderId: editingOrder.id,
+              temp_address_date: pendingDates[i],
+              temp_address_text: tempAddrText.trim(),
+              temp_address_note: tempAddrNote.trim(),
+            },
+          }),
+        })
+      }
+
+      setEditingOrder(null)
+      await onRefresh()
     } finally {
       setSavingEdit(false)
     }
@@ -512,16 +542,26 @@ export default function MemberTrackingBoard({
           orderId,
           temp_address_date: dateKey,
           temp_address_text: '',
+          temp_address_note: '',
         },
       }),
     })
+    const data = await res.json().catch(() => ({}))
     if (res.ok) {
       if (editingOrder && editingOrder.id === orderId) {
         const nextTemp = { ...(editingOrder.temp_address_changes || {}) }
+        const nextNotes = { ...(editingOrder.temp_address_notes || {}) }
         delete nextTemp[dateKey]
-        setEditingOrder({ ...editingOrder, temp_address_changes: nextTemp })
+        delete nextNotes[dateKey]
+        setEditingOrder({
+          ...editingOrder,
+          temp_address_changes: data.order?.temp_address_changes || nextTemp,
+          temp_address_notes: data.order?.temp_address_notes || nextNotes,
+        })
       }
-      onRefresh()
+      await onRefresh()
+    } else {
+      alert(data.error || 'Kayıt silinemedi.')
     }
   }
 
@@ -536,7 +576,7 @@ export default function MemberTrackingBoard({
         payload: { orderId, balance_due: 0 },
       }),
     })
-    if (res.ok) onRefresh()
+    if (res.ok) await onRefresh()
   }
 
   const isSelectedConvertPkgFixed = hasFixedDaysInTitle(convertTargetPkg)
@@ -670,6 +710,7 @@ export default function MemberTrackingBoard({
               const tempAddressEntries = (
                 Object.entries(o.temp_address_changes || {}) as [string, string][]
               ).sort(([a], [b]) => a.localeCompare(b))
+              const tempNotesMap: Record<string, string> = o.temp_address_notes || {}
 
               return (
                 <tr key={o.id} className="hover:bg-slate-50/70">
@@ -785,6 +826,11 @@ export default function MemberTrackingBoard({
                           {formatDateTR(dKey)} ({formatShortDayTR(dKey)}):
                         </strong>{' '}
                         {addrVal}
+                        {tempNotesMap[dKey] && (
+                          <span className="block text-[10px] text-amber-800 font-bold mt-0.5">
+                            Not: {tempNotesMap[dKey]}
+                          </span>
+                        )}
                       </span>
                     ))}
                     {tempAddressEntries.length > 3 && (
@@ -875,7 +921,7 @@ export default function MemberTrackingBoard({
                 }`}
               >
                 <MapPin className="w-3.5 h-3.5" />
-                Hafta Sonu / Özel Gün Adresi
+                Hafta Sonu / Özel Gün Adresi &amp; Notu
               </button>
             </div>
 
@@ -944,12 +990,12 @@ export default function MemberTrackingBoard({
               </div>
             )}
 
-            {/* HAFTA SONU / ÇOKLU GÜN / TEK GÜN ÖZEL ADRES PANELİ */}
+            {/* HAFTA SONU / ÇOKLU GÜN / TEK GÜN ÖZEL ADRES & NOT PANELİ */}
             {showTempAddress && (
               <div className="bg-indigo-50/70 border border-indigo-200 rounded-2xl p-4 space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="block text-xs font-extrabold text-indigo-950">
-                    Hafta Sonu / Belirli Günler İçin Özel Adres Tanımla
+                    Hafta Sonu / Belirli Günler İçin Özel Adres &amp; Not Tanımla
                   </span>
                   <div className="flex flex-wrap gap-1 bg-white p-1 rounded-xl border border-indigo-200">
                     {[
@@ -1004,7 +1050,7 @@ export default function MemberTrackingBoard({
                   <div className="bg-white border border-indigo-200 rounded-xl p-3 space-y-2.5">
                     <div>
                       <span className="block text-[11px] font-bold text-indigo-900 mb-1.5">
-                        1. Haftanın Günlerine Göre Hızlı Seç (Örn: Salı &amp; Perşembe İş Adresi):
+                        1. Haftanın Günlerine Göre Hızlı Seç:
                       </span>
                       <div className="flex flex-wrap gap-1.5">
                         {[1, 2, 3, 4, 5, 6].map((dow) => {
@@ -1078,10 +1124,10 @@ export default function MemberTrackingBoard({
                   </div>
                 )}
 
-                <div className="flex flex-col sm:flex-row gap-2 items-stretch sm:items-end">
-                  <div className="flex-1">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <div>
                     <label className="block text-[11px] font-bold text-indigo-900 mb-1">
-                      Seçili Günlerde Gidecek Adres (İlçe / Mahalle / Açık Adres)
+                      Seçili Günlerde Gidecek Adres *
                     </label>
                     <input
                       type="text"
@@ -1091,11 +1137,27 @@ export default function MemberTrackingBoard({
                       className="w-full border border-indigo-300 bg-white rounded-xl px-3 py-2 text-xs"
                     />
                   </div>
+
+                  <div>
+                    <label className="block text-[11px] font-bold text-amber-900 mb-1">
+                      Hafta Sonu / Bu Adres İçin Not (Opsiyonel)
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="Örn: Hafta sonu kapı şifresi 4567, zile basılmasın..."
+                      value={tempAddrNote}
+                      onChange={(e) => setTempAddrNote(e.target.value)}
+                      className="w-full border border-amber-300 bg-amber-50/60 rounded-xl px-3 py-2 text-xs"
+                    />
+                  </div>
+                </div>
+
+                <div className="flex justify-end">
                   <button
                     type="button"
                     disabled={applyingTempAddr || activeTargetDatesCount === 0 || !tempAddrText.trim()}
                     onClick={handleApplyTempAddressesNow}
-                    className="bg-indigo-600 hover:bg-indigo-700 disabled:opacity-45 text-white text-xs font-bold px-4 py-2 rounded-xl cursor-pointer transition shrink-0"
+                    className="bg-indigo-600 hover:bg-indigo-700 disabled:opacity-45 text-white text-xs font-bold px-4 py-2 rounded-xl cursor-pointer transition"
                   >
                     {applyingTempAddr
                       ? 'Uygulanıyor...'
@@ -1114,26 +1176,36 @@ export default function MemberTrackingBoard({
                           Object.entries(editingOrder.temp_address_changes) as [string, string][]
                         )
                           .sort(([a], [b]) => a.localeCompare(b))
-                          .map(([dKey, val]) => (
-                            <div
-                              key={dKey}
-                              className="flex items-center justify-between gap-2 bg-white border border-indigo-200 rounded-lg px-3 py-1.5 text-[11px]"
-                            >
-                              <span>
-                                <strong>
-                                  {formatDateTR(dKey)} ({formatShortDayTR(dKey)}):
-                                </strong>{' '}
-                                {val}
-                              </span>
-                              <button
-                                type="button"
-                                onClick={() => handleDeleteTempAddress(editingOrder.id, dKey)}
-                                className="text-red-500 hover:text-red-700 p-1 cursor-pointer shrink-0"
+                          .map(([dKey, val]) => {
+                            const noteVal = editingOrder.temp_address_notes?.[dKey]
+                            return (
+                              <div
+                                key={dKey}
+                                className="flex items-center justify-between gap-2 bg-white border border-indigo-200 rounded-lg px-3 py-1.5 text-[11px]"
                               >
-                                <Trash2 className="w-3.5 h-3.5" />
-                              </button>
-                            </div>
-                          ))}
+                                <div>
+                                  <span>
+                                    <strong>
+                                      {formatDateTR(dKey)} ({formatShortDayTR(dKey)}):
+                                    </strong>{' '}
+                                    {val}
+                                  </span>
+                                  {noteVal && (
+                                    <span className="block text-[10px] text-amber-800 font-bold mt-0.5">
+                                      Not: {noteVal}
+                                    </span>
+                                  )}
+                                </div>
+                                <button
+                                  type="button"
+                                  onClick={() => handleDeleteTempAddress(editingOrder.id, dKey)}
+                                  className="text-red-500 hover:text-red-700 p-1 cursor-pointer shrink-0"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
+                            )
+                          })}
                       </div>
                     </div>
                   )}

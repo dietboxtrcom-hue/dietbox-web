@@ -179,6 +179,7 @@ export async function POST(request: Request) {
           excluded_weekdays: excludedWeekdays,
           changed_fields: {},
           temp_address_changes: {},
+          temp_address_notes: {},
           source,
         })
         .select('*')
@@ -226,6 +227,7 @@ export async function POST(request: Request) {
         payment_status,
         temp_address_date,
         temp_address_text,
+        temp_address_note,
       } = payload
 
       if (!orderId) {
@@ -235,7 +237,7 @@ export async function POST(request: Request) {
       const { data: existing } = await supabase
         .from('orders')
         .select(
-          'package_title, previous_package_title, full_address, district_name, neighborhood_name, dietitian_note, changed_fields, temp_address_changes'
+          'package_title, previous_package_title, full_address, district_name, neighborhood_name, dietitian_note, changed_fields, temp_address_changes, temp_address_notes'
         )
         .eq('id', orderId)
         .single()
@@ -259,7 +261,6 @@ export async function POST(request: Request) {
         if (existing && val !== String(existing.dietitian_note || '').trim()) {
           nextChanged.calorie = todayStr
         }
-        // "Diyetisyen Belirlesin" yazıyorsa üyenin Hesabım ekranında da yeni kalori görünsün
         const currentTitle = String(updateFields.package_title ?? existing?.package_title ?? '')
         if (val && /diyetisyen\s+belirlesin/i.test(currentTitle)) {
           updateFields.package_title = currentTitle.replace(/diyetisyen\s+belirlesin/gi, val)
@@ -286,15 +287,32 @@ export async function POST(request: Request) {
         nextChanged.address = todayStr
       }
 
-      if (temp_address_date && temp_address_text !== undefined) {
+      if (temp_address_date) {
         const nextTemp = { ...(existing?.temp_address_changes || {}) }
-        if (String(temp_address_text).trim()) {
-          nextTemp[temp_address_date] = String(temp_address_text).trim()
-          nextChanged.address = todayStr
-        } else {
-          delete nextTemp[temp_address_date]
+        const nextTempNotes = { ...(existing?.temp_address_notes || {}) }
+
+        if (temp_address_text !== undefined) {
+          const cleanAddr = String(temp_address_text).trim()
+          if (cleanAddr) {
+            nextTemp[temp_address_date] = cleanAddr
+            nextChanged.address = todayStr
+          } else {
+            delete nextTemp[temp_address_date]
+            delete nextTempNotes[temp_address_date]
+          }
         }
+
+        if (temp_address_note !== undefined) {
+          const cleanNote = String(temp_address_note).trim()
+          if (cleanNote && nextTemp[temp_address_date]) {
+            nextTempNotes[temp_address_date] = cleanNote
+          } else if (!cleanNote) {
+            delete nextTempNotes[temp_address_date]
+          }
+        }
+
         updateFields.temp_address_changes = nextTemp
+        updateFields.temp_address_notes = nextTempNotes
       }
 
       if (order_note !== undefined) updateFields.order_note = String(order_note).trim()
@@ -313,7 +331,13 @@ export async function POST(request: Request) {
 
       updateFields.changed_fields = nextChanged
 
-      const { error } = await supabase.from('orders').update(updateFields).eq('id', orderId)
+      const { data: updatedRow, error } = await supabase
+        .from('orders')
+        .update(updateFields)
+        .eq('id', orderId)
+        .select('*')
+        .single()
+
       if (error) {
         return NextResponse.json({ error: error.message }, { status: 500 })
       }
@@ -326,7 +350,7 @@ export async function POST(request: Request) {
           .eq('status', 'pending_payment')
       }
 
-      return NextResponse.json({ success: true, changed_fields: nextChanged })
+      return NextResponse.json({ success: true, changed_fields: nextChanged, order: updatedRow })
     }
 
     // 2.5 SİPARİŞ ARŞİVLE / ARŞİVDEN ÇIKAR (GERİ ALINABİLİR)
