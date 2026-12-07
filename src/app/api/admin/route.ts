@@ -3,7 +3,12 @@ import { NextResponse } from 'next/server'
 import { createAdminClient } from '@/lib/supabase/server'
 import { sendFreezeEmails } from '@/lib/mailer'
 import { getFreezeEligibility } from '@/lib/calendar-engine'
-import { addDays, format, isSunday, isSaturday, parseISO } from 'date-fns'
+import {
+  ADMIN_COOKIE_NAME,
+  createAdminToken,
+  getAdminSessionFromRequest,
+} from '@/lib/admin-auth'
+import { addDays, format, isSunday, isSaturday, parseISO, subDays } from 'date-fns'
 
 function getNextValidDeliveryDate(
   lastDateStr: string,
@@ -34,7 +39,36 @@ export async function POST(request: Request) {
     const { action, payload } = body
     const supabase = createAdminClient()
 
-    // 1. ADMİN GİRİŞ DOĞRULAMA (Güvenlik Koruması)
+    // 0. OTURUM KONTROLÜ & ÇIKIŞ
+    if (action === 'check_admin_session') {
+      const session = await getAdminSessionFromRequest(request)
+      if (!session) {
+        return NextResponse.json({ authenticated: false }, { status: 401 })
+      }
+      return NextResponse.json({
+        authenticated: true,
+        adminUser: {
+          id: session.id,
+          full_name: session.full_name,
+          email: session.email,
+          role: session.role,
+        },
+      })
+    }
+
+    if (action === 'admin_logout') {
+      const res = NextResponse.json({ success: true })
+      res.cookies.set(ADMIN_COOKIE_NAME, '', {
+        httpOnly: true,
+        sameSite: 'lax',
+        secure: process.env.NODE_ENV === 'production',
+        path: '/',
+        maxAge: 0,
+      })
+      return res
+    }
+
+    // 1. ADMİN GİRİŞ DOĞRULAMA (HttpOnly İmzalı Cookie)
     if (action === 'admin_login') {
       const { email, password } = payload
       const { data: user, error } = await supabase
@@ -51,15 +85,38 @@ export async function POST(request: Request) {
           { status: 401 }
         )
       }
-      return NextResponse.json({
-        success: true,
-        adminUser: {
-          id: user.id,
-          full_name: user.full_name,
-          email: user.email,
-          role: user.role,
-        },
+
+      const adminUser = {
+        id: user.id,
+        full_name: user.full_name,
+        email: user.email,
+        role: user.role,
+      }
+      const token = await createAdminToken(adminUser)
+      const res = NextResponse.json({ success: true, adminUser })
+      res.cookies.set(ADMIN_COOKIE_NAME, token, {
+        httpOnly: true,
+        sameSite: 'lax',
+        secure: process.env.NODE_ENV === 'production',
+        path: '/',
+        maxAge: 60 * 60 * 24 * 7,
       })
+      return res
+    }
+
+    // Admin oturumunu kontrol et
+    const adminSession = await getAdminSessionFromRequest(request)
+    const isAdmin = Boolean(adminSession)
+
+    // Müşteri panelinden de erişilebilen işlemler dışındakiler admin oturumu gerektirir
+    const customerAllowedActions = new Set([
+      'lookup_customer_orders',
+      'freeze_delivery_day',
+      'unfreeze_delivery_day',
+    ])
+
+    if (!customerAllowedActions.has(action) && !isAdmin) {
+      return NextResponse.json({ error: 'Yetkisiz erişim. Admin girişi gerekli.' }, { status: 401 })
     }
 
     // 2. YENİ ADMİN YETKİLİ KULLANICI EKLEME / SİLME
@@ -85,7 +142,7 @@ export async function POST(request: Request) {
       return NextResponse.json({ success: true })
     }
 
-    // 3. SLIDER EKLEME / DÜZENLEME / SİLME (Resim & Video Destekli)
+    // 3. SLIDER EKLEME / DÜZENLEME / SİLME
     if (action === 'save_slider') {
       const {
         id,
@@ -152,7 +209,7 @@ export async function POST(request: Request) {
       return NextResponse.json({ orders: orders || [] })
     }
 
-    // 5. ÜRÜN / PAKET TAM KAPSAMLI KAYDETME & YENİ EKLEME (SIRALAMA + POPÜLER + SEO META)
+    // 5. ÜRÜN / PAKET TAM KAPSAMLI KAYDETME & YENİ EKLEME
     if (action === 'save_package_full') {
       const {
         id,
@@ -205,7 +262,6 @@ export async function POST(request: Request) {
       return NextResponse.json({ success: true })
     }
 
-    // 5.1 PAKET SIRALAMASI GÜNCELLEME
     if (action === 'reorder_packages') {
       const items: { id: string; sort_order: number }[] = Array.isArray(payload?.items)
         ? payload.items
@@ -220,7 +276,6 @@ export async function POST(request: Request) {
       return NextResponse.json({ success: true })
     }
 
-    // 5.2 PAKET POPÜLER DURUMUNU TEK TIKLA DEĞİŞTİRME
     if (action === 'toggle_package_popular') {
       const { id, is_popular } = payload
       const { error } = await supabase
@@ -306,7 +361,7 @@ export async function POST(request: Request) {
       return NextResponse.json({ success: true })
     }
 
-    // 7. MENÜ YÖNETİCİSİ (Sequence Çakışmasına Karşı Korumalı)
+    // 7. MENÜ YÖNETİCİSİ
     if (action === 'save_menu_item') {
       const { id, parent_id, title, url, sort_order, is_active } = payload
       const rec = {
@@ -352,7 +407,7 @@ export async function POST(request: Request) {
       return NextResponse.json({ success: true })
     }
 
-    // 9. PAKET DONDURMA / TESLİMAT ERTELEME (Cumartesi / Pazar Bağımsız Dondurma Destekli)
+    // 9. PAKET DONDURMA (Admin İçin Süresiz, Üye İçin 12:00 Kuralı)
     if (action === 'freeze_delivery_day') {
       const { deliveryId, orderId, freezePart = 'full' } = payload as {
         deliveryId: string
@@ -370,9 +425,12 @@ export async function POST(request: Request) {
         throw new Error('Sadece bekleyen teslimat günleri dondurulabilir.')
       }
 
-      const freezeCheck = getFreezeEligibility(targetDelivery.delivery_date, new Date())
-      if (!freezeCheck.canFreeze) {
-        return NextResponse.json({ error: freezeCheck.reason }, { status: 400 })
+      // Admin panelinde süre kısıtı yok; sadece üye panelinde 12:00 kuralı uygulanır
+      if (!isAdmin) {
+        const freezeCheck = getFreezeEligibility(targetDelivery.delivery_date, new Date())
+        if (!freezeCheck.canFreeze) {
+          return NextResponse.json({ error: freezeCheck.reason }, { status: 400 })
+        }
       }
 
       const { data: order } = await supabase.from('orders').select('*').eq('id', orderId).single()
@@ -401,7 +459,6 @@ export async function POST(request: Request) {
       let packagesToAppend = 1
 
       if (isSatDouble && freezePart === 'sunday') {
-        // Sadece Pazar paketini dondur -> Cumartesi 1 paket (Cmt menüsü) aktif kalır
         await supabase
           .from('order_deliveries')
           .update({
@@ -410,7 +467,6 @@ export async function POST(request: Request) {
           })
           .eq('id', deliveryId)
 
-        // Pazar günü için görünür 'frozen' kayıt ekle (mutfak/kurye listesine girmez)
         await supabase.from('order_deliveries').insert({
           order_id: orderId,
           delivery_date: sundayDateStr,
@@ -422,7 +478,6 @@ export async function POST(request: Request) {
         frozenDateForMail = sundayDateStr
         packagesToAppend = 1
       } else if (isSatDouble && freezePart === 'saturday') {
-        // Sadece Cumartesi paketini dondur -> Cumartesi sabahı 1 paket (Pazar menüsü) gider
         await supabase
           .from('order_deliveries')
           .update({
@@ -434,7 +489,6 @@ export async function POST(request: Request) {
         frozenDateForMail = targetDelivery.delivery_date
         packagesToAppend = 1
       } else if (isRemainingSundayOnly && freezePart === 'sunday') {
-        // Cumartesi zaten dondurulmuştu, şimdi Pazar da donduruluyor -> satır tamamen frozen olur
         await supabase
           .from('order_deliveries')
           .update({
@@ -454,12 +508,10 @@ export async function POST(request: Request) {
         frozenDateForMail = sundayDateStr
         packagesToAppend = 1
       } else {
-        // Standart tek gün (veya tüm satır) dondurma
         await supabase.from('order_deliveries').update({ status: 'frozen' }).eq('id', deliveryId)
         packagesToAppend = Math.max(1, Number(targetDelivery.package_quantity || 1))
       }
 
-      // Dondurulan paket sayısı kadar (her seferinde 1'er paket olarak) paket sonuna yeni gün ekle
       let newEndDate = lastDate
       for (let i = 0; i < packagesToAppend; i++) {
         newEndDate = getNextValidDeliveryDate(
@@ -487,6 +539,180 @@ export async function POST(request: Request) {
       })
 
       return NextResponse.json({ success: true, newEndDate })
+    }
+
+    // 9.1 DONDURMAYI GERİ AL (Admin Süresiz, Üye İçin 12:00 Kuralı)
+    if (action === 'unfreeze_delivery_day') {
+      const { deliveryId, orderId, freezePart = 'full' } = payload as {
+        deliveryId: string
+        orderId: string
+        freezePart?: 'full' | 'saturday' | 'sunday'
+      }
+
+      const { data: targetDelivery } = await supabase
+        .from('order_deliveries')
+        .select('*')
+        .eq('id', deliveryId)
+        .single()
+
+      if (!targetDelivery) {
+        return NextResponse.json({ error: 'Teslimat kaydı bulunamadı.' }, { status: 404 })
+      }
+
+      const targetDateObj = parseISO(targetDelivery.delivery_date)
+      const eligibilityDate = isSunday(targetDateObj)
+        ? format(subDays(targetDateObj, 1), 'yyyy-MM-dd')
+        : targetDelivery.delivery_date
+
+      if (!isAdmin) {
+        const check = getFreezeEligibility(eligibilityDate, new Date())
+        if (!check.canFreeze) {
+          return NextResponse.json(
+            { error: `Bu gün için geri alma süresi dolmuştur (${check.reason})` },
+            { status: 400 }
+          )
+        }
+      }
+
+      const noteUpper = String(targetDelivery.delivery_note || '').toLocaleUpperCase('tr-TR')
+      const isSatOnlyFrozen =
+        isSaturday(targetDateObj) &&
+        targetDelivery.status === 'scheduled' &&
+        Number(targetDelivery.package_quantity || 1) === 1 &&
+        noteUpper.includes('PAZAR MENÜSÜ') &&
+        freezePart === 'saturday'
+
+      const isSundayFrozenRow = isSunday(targetDateObj) && targetDelivery.status === 'frozen'
+      const isBulkFrozen = noteUpper.includes('KALICI DONDURULDU')
+
+      let packagesToRemove = 0
+
+      if (isSatOnlyFrozen) {
+        await supabase
+          .from('order_deliveries')
+          .update({ package_quantity: 2, delivery_note: null })
+          .eq('id', deliveryId)
+        packagesToRemove = 1
+      } else if (isSundayFrozenRow) {
+        const satStr = format(subDays(targetDateObj, 1), 'yyyy-MM-dd')
+        const { data: satRow } = await supabase
+          .from('order_deliveries')
+          .select('*')
+          .eq('order_id', orderId)
+          .eq('delivery_date', satStr)
+          .single()
+
+        if (satRow) {
+          if (satRow.status === 'scheduled' && Number(satRow.package_quantity || 1) === 1) {
+            await supabase
+              .from('order_deliveries')
+              .update({ package_quantity: 2, delivery_note: null })
+              .eq('id', satRow.id)
+          } else if (satRow.status === 'frozen') {
+            await supabase
+              .from('order_deliveries')
+              .update({
+                status: 'scheduled',
+                package_quantity: 1,
+                delivery_note: 'SADECE PAZAR MENÜSÜ (CMT DONDURULDU)',
+              })
+              .eq('id', satRow.id)
+          }
+        }
+        await supabase.from('order_deliveries').delete().eq('id', deliveryId)
+        packagesToRemove = 1
+      } else if (targetDelivery.status === 'frozen') {
+        await supabase
+          .from('order_deliveries')
+          .update({ status: 'scheduled', delivery_note: null })
+          .eq('id', deliveryId)
+        // Kalıcı toplu dondurmada sona gün eklenmediği için sondan silme yapma
+        packagesToRemove = isBulkFrozen ? 0 : Math.max(1, Number(targetDelivery.package_quantity || 1))
+      } else {
+        return NextResponse.json({ error: 'Bu gün zaten aktif durumda.' }, { status: 400 })
+      }
+
+      // Tek gün dondurmada paket sonuna eklenen +1 günü geri çek
+      if (packagesToRemove > 0) {
+        const { data: tailRows } = await supabase
+          .from('order_deliveries')
+          .select('*')
+          .eq('order_id', orderId)
+          .eq('status', 'scheduled')
+          .neq('id', deliveryId)
+          .order('delivery_date', { ascending: false })
+
+        for (const row of tailRows || []) {
+          if (packagesToRemove <= 0) break
+          const rowQty = Math.max(1, Number(row.package_quantity || 1))
+          if (rowQty > packagesToRemove) {
+            await supabase
+              .from('order_deliveries')
+              .update({ package_quantity: rowQty - packagesToRemove })
+              .eq('id', row.id)
+            packagesToRemove = 0
+          } else {
+            await supabase.from('order_deliveries').delete().eq('id', row.id)
+            packagesToRemove -= rowQty
+          }
+        }
+      }
+
+      // Bitiş tarihini ve sipariş durumunu tazele
+      const { data: remainingActive } = await supabase
+        .from('order_deliveries')
+        .select('delivery_date')
+        .eq('order_id', orderId)
+        .in('status', ['scheduled', 'preparing', 'delivered'])
+        .order('delivery_date', { ascending: false })
+        .limit(1)
+
+      const newEndDate = remainingActive?.[0]?.delivery_date || targetDelivery.delivery_date
+      await supabase
+        .from('orders')
+        .update({ estimated_end_date: newEndDate, status: 'active' })
+        .eq('id', orderId)
+
+      return NextResponse.json({ success: true, newEndDate })
+    }
+
+    // 9.2 BU TARİHTEN İTİBAREN TAMAMEN DONDUR (Sadece Admin)
+    if (action === 'freeze_from_date') {
+      const { orderId, fromDate } = payload as { orderId: string; fromDate: string }
+      if (!orderId || !fromDate) {
+        return NextResponse.json({ error: 'Sipariş ID ve başlangıç tarihi zorunlu.' }, { status: 400 })
+      }
+
+      const { data: toFreeze, error: fetchErr } = await supabase
+        .from('order_deliveries')
+        .select('id')
+        .eq('order_id', orderId)
+        .eq('status', 'scheduled')
+        .gte('delivery_date', fromDate)
+
+      if (fetchErr) throw fetchErr
+      const ids = (toFreeze || []).map((r) => r.id)
+
+      if (ids.length === 0) {
+        return NextResponse.json(
+          { error: 'Seçilen tarihten itibaren dondurulacak aktif gün bulunamadı.' },
+          { status: 400 }
+        )
+      }
+
+      const { error: updErr } = await supabase
+        .from('order_deliveries')
+        .update({
+          status: 'frozen',
+          delivery_note: `Kalıcı Donduruldu (${fromDate} itibarıyla)`,
+        })
+        .in('id', ids)
+
+      if (updErr) throw updErr
+
+      await supabase.from('orders').update({ status: 'frozen' }).eq('id', orderId)
+
+      return NextResponse.json({ success: true, frozenCount: ids.length })
     }
 
     // 10. RESMİ TATİL / KOTA KAPATMA
@@ -567,7 +793,7 @@ export async function POST(request: Request) {
       return NextResponse.json({ success: true })
     }
 
-    // 11. KURUMSAL SAYFA EKLEME / DÜZENLEME / SİLME (SEO META DAHİL)
+    // 11. KURUMSAL SAYFA EKLEME / DÜZENLEME / SİLME
     if (action === 'save_corporate_page') {
       const {
         id,
@@ -607,7 +833,7 @@ export async function POST(request: Request) {
       return NextResponse.json({ success: true })
     }
 
-    // 12. SIKÇA SORULAN SORULAR (FAQ) EKLEME / GÜNCELLEME / SİLME
+    // 12. SIKÇA SORULAN SORULAR (FAQ)
     if (action === 'save_faq') {
       const { id, category, question, answer, sort_order, is_active } = payload
       const rec = {

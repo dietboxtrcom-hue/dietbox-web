@@ -42,15 +42,52 @@ export async function POST(request: Request) {
         ? `DB-${merchant_oid.slice(2)}`
         : merchant_oid
 
-    if (status === 'success') {
-      const { data: updatedOrders } = await supabase
-        .from('orders')
-        .update({ payment_status: 'paid', status: 'active' })
-        .or(`order_number.eq.${formattedOrderNo},order_number.eq.${merchant_oid}`)
-        .select('id')
+    // Ana siparişi bul
+    const { data: primaryOrders } = await supabase
+      .from('orders')
+      .select('id, order_number, customer_phone, customer_email, grand_total, created_at')
+      .or(`order_number.eq.${formattedOrderNo},order_number.eq.${merchant_oid}`)
 
-      const orderIds = (updatedOrders || []).map((o) => o.id)
+    const targetOrderIds = new Set<string>((primaryOrders || []).map((o) => o.id))
+    const primary = primaryOrders?.[0]
+    const paidTotalTL = Number(total_amount || 0) / 100
+
+    // Çoklu sepet kontrolü: PayTR'den çekilen toplam tutar tek siparişten büyükse
+    // aynı müşterinin ±2 dakika içinde açılmış diğer bekleyen PayTR siparişlerini de dahil et
+    if (primary && paidTotalTL > Number(primary.grand_total || 0) + 0.5) {
+      const baseTime = new Date(primary.created_at).getTime()
+      const fromIso = new Date(baseTime - 2 * 60 * 1000).toISOString()
+      const toIso = new Date(baseTime + 2 * 60 * 1000).toISOString()
+
+      let siblingQuery = supabase
+        .from('orders')
+        .select('id, grand_total')
+        .eq('payment_method', 'paytr')
+        .eq('status', 'pending_payment')
+        .gte('created_at', fromIso)
+        .lte('created_at', toIso)
+
+      if (primary.customer_phone) {
+        siblingQuery = siblingQuery.eq('customer_phone', primary.customer_phone)
+      } else if (primary.customer_email) {
+        siblingQuery = siblingQuery.eq('customer_email', primary.customer_email)
+      }
+
+      const { data: siblings } = await siblingQuery
+      for (const s of siblings || []) {
+        targetOrderIds.add(s.id)
+      }
+    }
+
+    const orderIds = Array.from(targetOrderIds)
+
+    if (status === 'success') {
       if (orderIds.length > 0) {
+        await supabase
+          .from('orders')
+          .update({ payment_status: 'paid', status: 'active', balance_due: 0 })
+          .in('id', orderIds)
+
         await supabase
           .from('order_deliveries')
           .update({ status: 'scheduled' })
@@ -58,10 +95,12 @@ export async function POST(request: Request) {
           .eq('status', 'pending_payment')
       }
     } else {
-      await supabase
-        .from('orders')
-        .update({ payment_status: 'failed' })
-        .or(`order_number.eq.${formattedOrderNo},order_number.eq.${merchant_oid}`)
+      if (orderIds.length > 0) {
+        await supabase
+          .from('orders')
+          .update({ payment_status: 'failed' })
+          .in('id', orderIds)
+      }
     }
 
     // PayTR mutlaka düz metin "OK" cevabı bekler

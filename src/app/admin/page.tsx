@@ -375,10 +375,22 @@ export default function AdminDashboardPage() {
 
   useEffect(() => {
     setSelectedDate(format(getIstanbulNow().istanbulDayStart, 'yyyy-MM-dd'))
-    const savedSession = sessionStorage.getItem('dietbox_admin_session')
-    if (savedSession) {
-      setAdminUser(JSON.parse(savedSession))
-    }
+    fetch('/api/admin', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'check_admin_session' }),
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (data?.authenticated && data?.adminUser) {
+          sessionStorage.setItem('dietbox_admin_session', JSON.stringify(data.adminUser))
+          setAdminUser(data.adminUser)
+        } else {
+          sessionStorage.removeItem('dietbox_admin_session')
+          setAdminUser(null)
+        }
+      })
+      .catch(() => {})
   }, [])
 
   useEffect(() => {
@@ -1050,7 +1062,12 @@ export default function AdminDashboardPage() {
               Siteyi Gör
             </Link>
             <button
-              onClick={() => {
+              onClick={async () => {
+                await fetch('/api/admin', {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({ action: 'admin_logout' }),
+                }).catch(() => {})
                 sessionStorage.removeItem('dietbox_admin_session')
                 setAdminUser(null)
               }}
@@ -1820,8 +1837,7 @@ export default function AdminDashboardPage() {
                       {isExpanded && (
                         <div className="pt-3 border-t border-slate-100 grid grid-cols-2 sm:grid-cols-4 md:grid-cols-7 gap-2">
                           {buildAdminDeliveryCards(orderDeliveries).map((card) => {
-                            const freezeCheck = getFreezeEligibility(card.eligibilityDate)
-                            const isPast = card.eligibilityDate <= todayIstanbulStr
+                            const isPast = card.eligibilityDate < todayIstanbulStr
 
                             return (
                               <div
@@ -1834,7 +1850,7 @@ export default function AdminDashboardPage() {
                                     : card.status === 'delivered'
                                     ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
                                     : isPast
-                                    ? 'bg-slate-100 border-slate-200 text-slate-400'
+                                    ? 'bg-slate-100 border-slate-200 text-slate-500'
                                     : card.freezePart === 'sunday'
                                     ? 'bg-emerald-50/40 border-emerald-200'
                                     : 'bg-white border-slate-200'
@@ -1854,19 +1870,99 @@ export default function AdminDashboardPage() {
                                   </span>
                                 </div>
 
-                                {card.status === 'scheduled' && freezeCheck.canFreeze && (
-                                  <button
-                                    onClick={async () => {
-                                      const label =
-                                        card.freezePart === 'sunday'
-                                          ? `${formatDateTR(card.displayDate)} Pazar menüsünü`
-                                          : card.freezePart === 'saturday'
-                                          ? `${formatDateTR(card.displayDate)} Cumartesi menüsünü`
-                                          : `${formatDateTR(card.displayDate)} teslimatını`
+                                {card.status === 'scheduled' && (
+                                  <div className="mt-2 space-y-1">
+                                    <button
+                                      type="button"
+                                      onClick={async () => {
+                                        const label =
+                                          card.freezePart === 'sunday'
+                                            ? `${formatDateTR(card.displayDate)} Pazar menüsünü`
+                                            : card.freezePart === 'saturday'
+                                            ? `${formatDateTR(card.displayDate)} Cumartesi menüsünü`
+                                            : `${formatDateTR(card.displayDate)} teslimatını`
 
+                                        if (
+                                          !confirm(
+                                            `${order.customer_name} için ${label} dondurup paket sonuna +1 gün eklemek istiyor musunuz?`
+                                          )
+                                        )
+                                          return
+
+                                        const res = await fetch('/api/admin', {
+                                          method: 'POST',
+                                          headers: { 'Content-Type': 'application/json' },
+                                          body: JSON.stringify({
+                                            action: 'freeze_delivery_day',
+                                            payload: {
+                                              deliveryId: card.deliveryId,
+                                              orderId: order.id,
+                                              freezePart: card.freezePart,
+                                            },
+                                          }),
+                                        })
+                                        const data = await res.json()
+                                        if (res.ok) fetchAllData()
+                                        else alert(data.error || 'İşlem yapılamadı.')
+                                      }}
+                                      className="w-full bg-blue-600 hover:bg-blue-700 text-white text-[11px] font-bold py-1 rounded cursor-pointer"
+                                    >
+                                      {card.freezePart === 'sunday'
+                                        ? 'Pazarı Dondur'
+                                        : card.freezePart === 'saturday'
+                                        ? 'Cmt Dondur'
+                                        : 'Dondur'}
+                                    </button>
+
+                                    <button
+                                      type="button"
+                                      onClick={async () => {
+                                        if (
+                                          !confirm(
+                                            `${order.customer_name} için ${formatDateTR(
+                                              card.eligibilityDate
+                                            )} tarihinden itibaren kalan TÜM teslimatları kalıcı olarak dondurmak istiyor musunuz?`
+                                          )
+                                        )
+                                          return
+
+                                        const res = await fetch('/api/admin', {
+                                          method: 'POST',
+                                          headers: { 'Content-Type': 'application/json' },
+                                          body: JSON.stringify({
+                                            action: 'freeze_from_date',
+                                            payload: {
+                                              orderId: order.id,
+                                              fromDate: card.eligibilityDate,
+                                            },
+                                          }),
+                                        })
+                                        const data = await res.json()
+                                        if (res.ok) {
+                                          alert(
+                                            `${data.frozenCount} teslimat günü kalıcı olarak donduruldu.`
+                                          )
+                                          fetchAllData()
+                                        } else {
+                                          alert(data.error || 'İşlem yapılamadı.')
+                                        }
+                                      }}
+                                      className="w-full bg-slate-800 hover:bg-red-600 text-white text-[10px] font-bold py-1 px-1 rounded cursor-pointer transition"
+                                    >
+                                      Bu Tarihten İtibaren Dondur
+                                    </button>
+                                  </div>
+                                )}
+
+                                {card.status === 'frozen' && (
+                                  <button
+                                    type="button"
+                                    onClick={async () => {
                                       if (
                                         !confirm(
-                                          `${order.customer_name} için ${label} dondurup paket sonuna +1 gün eklemek istiyor musunuz?`
+                                          `${order.customer_name} için ${formatDateTR(
+                                            card.displayDate
+                                          )} dondurma işlemini geri alıp bu günü tekrar aktif etmek istiyor musunuz?`
                                         )
                                       )
                                         return
@@ -1875,7 +1971,7 @@ export default function AdminDashboardPage() {
                                         method: 'POST',
                                         headers: { 'Content-Type': 'application/json' },
                                         body: JSON.stringify({
-                                          action: 'freeze_delivery_day',
+                                          action: 'unfreeze_delivery_day',
                                           payload: {
                                             deliveryId: card.deliveryId,
                                             orderId: order.id,
@@ -1885,25 +1981,12 @@ export default function AdminDashboardPage() {
                                       })
                                       const data = await res.json()
                                       if (res.ok) fetchAllData()
-                                      else alert(data.error || 'İşlem yapılamadı.')
+                                      else alert(data.error || 'Geri alma başarısız.')
                                     }}
-                                    className="mt-2 w-full bg-blue-600 hover:bg-blue-700 text-white text-[11px] font-bold py-1 rounded cursor-pointer"
+                                    className="mt-2 w-full bg-white hover:bg-amber-50 text-amber-800 border border-amber-300 text-[10.5px] font-extrabold py-1 rounded cursor-pointer transition"
                                   >
-                                    {card.freezePart === 'sunday'
-                                      ? 'Pazarı Dondur'
-                                      : card.freezePart === 'saturday'
-                                      ? 'Cmt Dondur'
-                                      : 'Dondur'}
+                                    Geri Al
                                   </button>
-                                )}
-
-                                {card.status === 'scheduled' && !freezeCheck.canFreeze && (
-                                  <span
-                                    title={freezeCheck.reason}
-                                    className="mt-2 block text-center bg-slate-200/80 text-slate-600 text-[10px] font-bold py-1 px-1.5 rounded"
-                                  >
-                                    {isPast ? 'Tarihi Geçti' : 'Süre Doldu (12:00)'}
-                                  </span>
                                 )}
                               </div>
                             )

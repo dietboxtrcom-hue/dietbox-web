@@ -483,6 +483,49 @@ export default function CustomerAccountPage() {
     }
   }
 
+  const handleUnfreezeDelivery = async (card: DisplayDeliveryCard, orderId: string) => {
+    const check = getFreezeEligibility(card.eligibilityDate)
+    if (!check.canFreeze) {
+      alert(`Bu gün için geri alma süresi dolmuştur (${check.reason})`)
+      return
+    }
+
+    if (
+      !confirm(
+        `${formatDateTR(
+          card.displayDate
+        )} dondurma işlemini geri alıp bu günü tekrar aktif teslimata almak istiyor musunuz?`
+      )
+    )
+      return
+
+    setFreezingKey(card.cardKey)
+    const res = await fetch('/api/admin', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        action: 'unfreeze_delivery_day',
+        payload: {
+          deliveryId: card.deliveryId,
+          orderId,
+          freezePart: card.freezePart,
+        },
+      }),
+    })
+    const data = await res.json()
+    setFreezingKey(null)
+    if (res.ok) {
+      alert(`Dondurma geri alındı! Güncel bitiş tarihiniz: ${formatDateTR(data.newEndDate)}`)
+      if (guestSearch) {
+        fetchOrdersFromApi({ searchQuery: guestSearch })
+      } else if (authUser) {
+        fetchOrdersFromApi({ userId: authUser.id, email: profile.email, phone: profile.phone })
+      }
+    } else {
+      alert(data.error || 'Geri alma işlemi yapılamadı.')
+    }
+  }
+
   const today = startOfDay(new Date())
   const todayIstanbulStr = format(getIstanbulNow().istanbulDayStart, 'yyyy-MM-dd')
 
@@ -1190,11 +1233,12 @@ export default function CustomerAccountPage() {
                           <h3 className="font-extrabold text-slate-900">
                             {order.package_title} ({order.duration_days} Gün)
                           </h3>
-                          {order.status === 'pending_payment' ||
-                          order.payment_status === 'pending' ? (
+                          {order.status === 'pending_payment' ? (
                             <span className="inline-flex items-center gap-1 bg-amber-100 text-amber-900 border border-amber-300 text-[11px] font-extrabold px-2.5 py-0.5 rounded-full">
                               <Clock className="w-3.5 h-3.5" />
-                              Havale Onayı Bekliyor
+                              {order.payment_method === 'paytr'
+                                ? 'Ödeme Onayı Bekliyor'
+                                : 'Havale Onayı Bekliyor'}
                             </span>
                           ) : balanceDue > 0 ? (
                             <span className="inline-flex items-center gap-1 bg-red-100 text-red-800 border border-red-300 text-[11px] font-extrabold px-2.5 py-0.5 rounded-full">
@@ -1347,9 +1391,21 @@ export default function CustomerAccountPage() {
                             )}
 
                             {card.status === 'frozen' && (
-                              <span className="text-[10px] font-bold text-blue-700 flex items-center gap-1">
-                                <Snowflake className="w-3 h-3" /> Donduruldu
-                              </span>
+                              <div className="space-y-1.5">
+                                <span className="text-[10px] font-bold text-blue-700 flex items-center gap-1">
+                                  <Snowflake className="w-3 h-3" /> Donduruldu
+                                </span>
+                                {freezeCheck.canFreeze && (
+                                  <button
+                                    type="button"
+                                    disabled={freezingKey === card.cardKey}
+                                    onClick={() => handleUnfreezeDelivery(card, order.id)}
+                                    className="w-full bg-white hover:bg-amber-50 text-amber-800 border border-amber-300 font-bold py-1 rounded-lg text-[10.5px] cursor-pointer transition"
+                                  >
+                                    {freezingKey === card.cardKey ? '...' : 'Geri Al'}
+                                  </button>
+                                )}
+                              </div>
                             )}
 
                             {card.status === 'delivered' && (
