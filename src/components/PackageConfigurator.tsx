@@ -248,16 +248,17 @@ export default function PackageConfigurator({
     (isSingleBreakfast || (isPregnantOrProtein && !isGlutenFree))
 
   const showMealRemovalOption =
-    !isDetox && !isOffice && !isFreeDaySelectable && !isCustomMixPackage
+    !isDetox &&
+    !isOffice &&
+    !isFreeDaySelectable &&
+    !isCustomMixPackage &&
+    !isIntermittentFasting
 
   // Özelleştirme State'leri
   const [dietAddon, setDietAddon] = useState<
     'none' | 'lactose_free' | 'dairy_free' | 'gluten_free'
   >('none')
   const [removedMainMeals, setRemovedMainMeals] = useState<string[]>([])
-  const [removedSnackOption, setRemovedSnackOption] = useState<
-    'none' | 'no_1_snack' | 'no_2_snacks'
-  >('none')
   const [officeVariantKey, setOfficeVariantKey] = useState<string>('single_main')
 
   // Yeni Paket State'leri
@@ -676,14 +677,6 @@ export default function PackageConfigurator({
             labels.push('Akşamsız')
           }
         }
-
-        if (removedSnackOption === 'no_1_snack') {
-          otherDelta -= 35
-          labels.push('1 Ara Öğünsüz')
-        } else if (!isIntermittentFasting && removedSnackOption === 'no_2_snacks') {
-          otherDelta -= 70
-          labels.push('2 Ara Öğünsüz')
-        }
       }
 
       return {
@@ -708,7 +701,6 @@ export default function PackageConfigurator({
       showMealRemovalOption,
       isIntermittentFasting,
       removedMainMeals,
-      removedSnackOption,
     ])
 
   const officeDeltaTotal = officeDailyDelta * selectedDays
@@ -875,18 +867,6 @@ export default function PackageConfigurator({
       ? [{ key: 'gluten_free', label: 'Glutensiz', priceText: '+100 TL / gün' }]
       : []),
   ]
-
-  // Ara öğün çıkartma seçenekleri (Aralıklı oruçta sadece Standart ve 1 Ara Öğünsüz)
-  const snackRemovalOptions = isIntermittentFasting
-    ? [
-        { key: 'none', label: 'Ara Öğün Dahil', delta: 'Standart' },
-        { key: 'no_1_snack', label: '1 Ara Öğünsüz', delta: '-35 TL / gün' },
-      ]
-    : [
-        { key: 'none', label: 'Ara Öğünler Dahil', delta: 'Standart' },
-        { key: 'no_1_snack', label: '1 Ara Öğünsüz', delta: '-35 TL / gün' },
-        { key: 'no_2_snacks', label: '2 Ara Öğünsüz', delta: '-70 TL / gün' },
-      ]
 
   return (
     <div className="space-y-6">
@@ -1422,56 +1402,27 @@ export default function PackageConfigurator({
                   Öğün Çıkartma (Günlük İndirim)
                 </span>
 
-                {!isIntermittentFasting && (
-                  <div className="grid grid-cols-3 gap-2">
-                    {[
-                      { key: 'no_breakfast', label: 'Kahvaltısız', delta: '-80 TL / gün' },
-                      { key: 'no_lunch', label: 'Öğlensiz', delta: '-100 TL / gün' },
-                      { key: 'no_dinner', label: 'Akşamsız', delta: '-100 TL / gün' },
-                    ].map((m) => {
-                      const active = removedMainMeals.includes(m.key)
-                      return (
-                        <button
-                          key={m.key}
-                          type="button"
-                          onClick={() => toggleMainMealRemoval(m.key)}
-                          className={`p-2.5 rounded-xl border text-left transition cursor-pointer ${
-                            active
-                              ? 'border-emerald-600 bg-emerald-50/70 text-emerald-950'
-                              : 'border-slate-200 hover:border-slate-300 bg-white text-slate-700'
-                          }`}
-                        >
-                          <strong className="block text-xs font-bold">{m.label}</strong>
-                          <span className="text-[11px] text-emerald-700 font-semibold">
-                            {m.delta}
-                          </span>
-                        </button>
-                      )
-                    })}
-                  </div>
-                )}
-
-                <div
-                  className={`grid gap-2 ${
-                    isIntermittentFasting ? 'grid-cols-2' : 'grid-cols-3'
-                  }`}
-                >
-                  {snackRemovalOptions.map((s) => {
-                    const active = removedSnackOption === s.key
+                <div className="grid grid-cols-3 gap-2">
+                  {[
+                    { key: 'no_breakfast', label: 'Kahvaltısız', delta: '-80 TL / gün' },
+                    { key: 'no_lunch', label: 'Öğlensiz', delta: '-100 TL / gün' },
+                    { key: 'no_dinner', label: 'Akşamsız', delta: '-100 TL / gün' },
+                  ].map((m) => {
+                    const active = removedMainMeals.includes(m.key)
                     return (
                       <button
-                        key={s.key}
+                        key={m.key}
                         type="button"
-                        onClick={() => setRemovedSnackOption(s.key as any)}
+                        onClick={() => toggleMainMealRemoval(m.key)}
                         className={`p-2.5 rounded-xl border text-left transition cursor-pointer ${
                           active
                             ? 'border-emerald-600 bg-emerald-50/70 text-emerald-950'
                             : 'border-slate-200 hover:border-slate-300 bg-white text-slate-700'
                         }`}
                       >
-                        <strong className="block text-xs font-bold">{s.label}</strong>
+                        <strong className="block text-xs font-bold">{m.label}</strong>
                         <span className="text-[11px] text-emerald-700 font-semibold">
-                          {s.delta}
+                          {m.delta}
                         </span>
                       </button>
                     )
