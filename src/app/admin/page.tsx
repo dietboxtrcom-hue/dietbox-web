@@ -419,7 +419,7 @@ export default function AdminDashboardPage() {
       supabase.from('cities').select('*').order('id'),
       supabase.from('districts').select('*').order('side').order('name'),
       fetchAllRows(supabase, 'neighborhoods', '*', 'name', true),
-      fetchAllRows(supabase, 'orders', '*', 'start_date', false),
+      fetchAllRows(supabase, 'orders', '*', 'created_at', false),
       fetchAllRows(supabase, 'order_deliveries', '*, orders(*)', 'delivery_date', true),
       supabase.from('calendar_blocks').select('*').order('blocked_date'),
       supabase.from('navigation_menus').select('*').order('sort_order'),
@@ -578,16 +578,16 @@ export default function AdminDashboardPage() {
     const sorted = [...filtered]
     if (orderSort === 'newest') {
       sorted.sort((a, b) => {
-        const dCmp = String(b.start_date || '').localeCompare(String(a.start_date || ''))
-        if (dCmp !== 0) return dCmp
+        const cCmp = String(b.created_at || '').localeCompare(String(a.created_at || ''))
+        if (cCmp !== 0) return cCmp
         return String(b.order_number || '').localeCompare(String(a.order_number || ''), undefined, {
           numeric: true,
         })
       })
     } else if (orderSort === 'oldest') {
       sorted.sort((a, b) => {
-        const dCmp = String(a.start_date || '').localeCompare(String(b.start_date || ''))
-        if (dCmp !== 0) return dCmp
+        const cCmp = String(a.created_at || '').localeCompare(String(b.created_at || ''))
+        if (cCmp !== 0) return cCmp
         return String(a.order_number || '').localeCompare(String(b.order_number || ''), undefined, {
           numeric: true,
         })

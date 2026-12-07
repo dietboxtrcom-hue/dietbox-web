@@ -1,6 +1,7 @@
 // src/lib/dispatch-excel.ts
 import ExcelJS from 'exceljs'
 import { differenceInCalendarDays, parseISO } from 'date-fns'
+import { createClient } from '@/lib/supabase/client'
 
 const toUpperTR = (val: any): string => String(val ?? '').toLocaleUpperCase('tr-TR')
 
@@ -8,49 +9,147 @@ export function getShortPackageName(rawTitle: string): string {
   const cleaned = String(rawTitle || '')
     .replace(/\[.*?\]/g, '')
     .replace(/\(.*?\)/g, '')
-    .split(' - ')[0]
     .replace(/\s+/g, ' ')
     .trim()
 
   const lower = cleaned.toLocaleLowerCase('tr-TR')
+  const hasGlutenFree = lower.includes('glutensiz')
+  const hasDairyFree = lower.includes('süt ürünsüz') || lower.includes('sut urunsuz')
+  const hasLactoseFree = lower.includes('laktozsuz')
+
+  const sensitivitySuffix = () => {
+    if (hasGlutenFree && hasDairyFree) return 'Glutensiz Süt Ürünsüz'
+    if (hasGlutenFree && hasLactoseFree) return 'Glutensiz Laktozsuz'
+    if (hasGlutenFree) return 'Glutensiz'
+    if (hasDairyFree) return 'Süt Ürünsüz'
+    if (hasLactoseFree) return 'Laktozsuz'
+    return ''
+  }
 
   // 1) 21 Günlük Diyet & Detoks
   if (
     /(^|\s)21(\s|$)/.test(lower) &&
     !lower.includes('fasting') &&
+    !lower.includes('aralıklı') &&
     !lower.includes('protein') &&
     !lower.includes('fit')
   ) {
-    if (lower.includes('glutensiz')) return 'Glutensiz 21 Günlük'
-    return '21 Günlük'
+    return hasGlutenFree ? 'Glutensiz 21 Günlük' : '21 Günlük'
   }
 
-  // 2) Protein+ / Fit Paket -> tek grupta birleştir
-  if (lower.startsWith('protein+')) {
-    return 'Protein+'
+  // 2) Aralıklı Oruç / Intermittent Fasting (Glutensiz / Laktozsuz / Süt Ürünsüz korunur)
+  if (
+    lower.includes('intermittent') ||
+    lower.includes('fasting') ||
+    lower.includes('aralıklı oruç') ||
+    lower.includes('aralikli oruc')
+  ) {
+    const suf = sensitivitySuffix()
+    return suf ? `Aralıklı Oruç (${suf})` : 'Aralıklı Oruç'
   }
 
-  // 3) Zayıflama ve Dengeli
-  if (lower.startsWith('zayıflama') || lower.startsWith('zayiflama')) {
+  // 3) Ofis Beslenme (Glutensiz / Laktozsuz / Süt Ürünsüz korunur)
+  if (lower.includes('ofis') || lower.includes('office')) {
+    const suf = sensitivitySuffix()
+    return suf ? `Ofis Beslenme (${suf})` : 'Ofis Beslenme'
+  }
+
+  // 4) Saf Glutensiz Beslenme Paketleri
+  if (
+    hasGlutenFree &&
+    !lower.includes('zayıflama') &&
+    !lower.includes('zayiflama') &&
+    !lower.includes('hamile') &&
+    !lower.includes('emziren') &&
+    !lower.includes('sporcu') &&
+    !lower.includes('ketojenik') &&
+    !lower.includes('protein')
+  ) {
+    if (hasDairyFree) return 'Glutensiz Süt Ürünsüz'
+    if (hasLactoseFree) return 'Glutensiz Laktozsuz'
+    return 'Glutensiz Beslenme'
+  }
+
+  // 5) Zayıflama ve Dengeli
+  if (lower.includes('zayıflama') || lower.includes('zayiflama')) {
     return 'Zayıflama ve Dengeli'
   }
 
-  // 4) Hamile / Emziren Anne
+  // 6) Hamile / Emziren Anne
   if (lower.includes('hamile') || lower.includes('emziren')) {
     return 'Hamile / Emziren Anne'
   }
 
-  // 5) "5 Günlük Bahar Detoksu", "5 Günlük Katı & Sıvı Detoks Paketi" gibi gün sayısıyla başlayanları kesme
-  if (/^\d+\s+(günlük|gunluk|gün|gun|days)\b/i.test(cleaned)) {
-    return cleaned.replace(/\s+paketi$/i, '').trim()
+  // 7) Özel Menü
+  if (lower.includes('özel menü') || lower.includes('ozel menu') || lower.startsWith('özel')) {
+    return 'Özel Menü'
   }
 
-  const words = cleaned.split(' ').filter(Boolean)
-  if (words.length <= 2) return cleaned || 'Diğer Paket'
+  // 8) Sporcu / Protein+ / Ketojenik
+  if (lower.includes('sporcu')) return 'Sporcu Beslenme'
+  if (lower.includes('ketojenik') || lower.includes('keto')) return 'Ketojenik Diyet'
+  if (lower.startsWith('protein+')) return 'Protein+'
+
+  // 9) Gün sayısıyla başlayan detoks paketleri (3, 5, 7 Günlük Katı Sıvı / Bahar / Çorba Detoks)
+  const basePart = cleaned.split(' - ')[0].trim()
+  if (/^\d+\s+(günlük|gunluk|gün|gun|days)\b/i.test(basePart)) {
+    return basePart.replace(/\s+paketi$/i, '').trim()
+  }
+
+  const words = basePart.split(' ').filter(Boolean)
+  if (words.length <= 2) return basePart || 'Diğer Paket'
   if (['ve', '&', '/', '-'].includes(words[1].toLocaleLowerCase('tr-TR')) && words[2]) {
     return `${words[0]} ${words[1]} ${words[2]}`
   }
   return `${words[0]} ${words[1]}`
+}
+
+// Kübra Hanım'ın 15'li üretim sıralaması
+function getProductionGroupRank(shortPkg: string, rawTitle: string): number {
+  const s = `${shortPkg} ${rawTitle}`.toLocaleLowerCase('tr-TR')
+  const isGF = s.includes('glutensiz')
+  const isDF = s.includes('süt ürünsüz') || s.includes('sut urunsuz')
+  const isLF = s.includes('laktozsuz')
+  const is21 = /(^|\s|\()21(\s|günlük|gunluk|$|\))/.test(s) && !s.includes('fasting') && !s.includes('aralıklı')
+  const isOfis = s.includes('ofis') || s.includes('office')
+  const isFasting = s.includes('aralıklı') || s.includes('aralikli') || s.includes('fasting') || s.includes('intermittent')
+
+  // 1-3: Glutensiz (Normal -> Süt Ürünsüz -> Laktozsuz)
+  if (isGF && !is21 && !isOfis && !isFasting && !s.includes('zayıflama') && !s.includes('hamile') && !s.includes('sporcu') && !s.includes('keto')) {
+    if (isDF) return 2
+    if (isLF) return 3
+    return 1
+  }
+  // 4: Zayıflama ve Dengeli
+  if (s.includes('zayıflama') || s.includes('zayiflama')) return 4
+  // 5: Hamile / Emziren Anne
+  if (s.includes('hamile') || s.includes('emziren')) return 5
+  // 6: 21 Günlük
+  if (is21) return 6
+  // 7: Ofis
+  if (isOfis) return 7
+  // 8: Özel
+  if (s.includes('özel menü') || s.includes('ozel menu') || shortPkg.toLocaleLowerCase('tr-TR').startsWith('özel')) return 8
+  // 9: Aralıklı Oruç
+  if (isFasting) return 9
+  // 10: Sporcu
+  if (s.includes('sporcu')) return 10
+  // 11: Ketojenik
+  if (s.includes('ketojenik') || s.includes('keto')) return 11
+  // 12: 3, 5, 7 günlük katı sıvı detoks
+  if (s.includes('katı') || s.includes('kati')) return 12
+  // 13: Bahar detoksu (ve Yaz/Hafifleme)
+  if (s.includes('bahar') || s.includes('yaz detoks') || s.includes('hafifleme')) return 13
+  // 14: Sıvı detoks / Juice / Çorba Detoks
+  if (s.includes('sıvı detoks') || s.includes('sivi detoks') || s.includes('juice') || s.includes('çorba detoks') || s.includes('corba detoks')) return 14
+  // 15: Yeni eklenen diğer paketler (Protein+, Vejetaryen, Salata, Kahvaltı, Shot, Kavanoz Tatlı vb.)
+  return 15
+}
+
+function extractCalorieNumber(order: any): number {
+  const combined = `${order?.dietitian_note || ''} ${order?.package_title || ''}`
+  const match = combined.match(/\b(1000|1100|1200|1300|1400|1500|1600|1700|1800|2000|2200|2500|3000)\b/)
+  return match ? Number(match[1]) : 9999
 }
 
 function is21DayDetoxPackage(order: any): boolean {
@@ -83,7 +182,6 @@ function is21DayDetoxPackage(order: any): boolean {
   )
 }
 
-// Saat dilimi kaymasını önlemek için YYYY-MM-DD metnini doğrudan UTC 00:00 olarak okur
 function parseYMDToUTC(dateStr: string): Date {
   const [y, m, d] = String(dateStr).slice(0, 10).split('-').map(Number)
   return new Date(Date.UTC(y, (m || 1) - 1, d || 1))
@@ -91,7 +189,7 @@ function parseYMDToUTC(dateStr: string): Date {
 
 function getMondayOfWeekUTC(d: Date): Date {
   const copy = new Date(d.getTime())
-  const day = copy.getUTCDay() // 0=Paz, 1=Pzt..6=Cmt
+  const day = copy.getUTCDay()
   const diff = day === 0 ? -6 : 1 - day
   copy.setUTCDate(copy.getUTCDate() + diff)
   return copy
@@ -113,11 +211,8 @@ function get21DayPhaseInfo(
   const combinedNotes = `${order.special_ops_note || ''} ${order.order_note || ''}`.toLocaleLowerCase('tr-TR')
   const skipJuice = combinedNotes.includes('juice yerine yemek')
 
-  // Juice günleri kuralı:
-  // Bitiş Pazartesi ise -> önceki Cumartesi-Pazar juice, Pazartesi 3. Hafta yemek.
-  // Diğer günlerde -> bitişe 0 veya 1 gün kala (son 2 gün) juice.
   if (end && !skipJuice) {
-    const endDow = end.getUTCDay() // 0=Paz, 1=Pzt..6=Cmt
+    const endDow = end.getUTCDay()
     const daysToEnd = Math.round((end.getTime() - target.getTime()) / 86400000)
     if (endDow === 1) {
       if (daysToEnd === 2 || daysToEnd === 1) {
@@ -128,9 +223,6 @@ function get21DayPhaseInfo(
     }
   }
 
-  // Hafta hesabı (Pazartesi bazlı):
-  // Pzt(1), Sal(2), Çar(3) başlangıç -> o hafta 1. Hafta, sonraki Pzt 2. Hafta, sonraki Pzt 3. Hafta
-  // Per(4), Cum(5), Cmt(6), Paz(0) başlangıç -> o hafta 3. Hafta, sonraki Pzt 1. Hafta, sonraki Pzt 2. Hafta
   const startDow = start.getUTCDay()
   const startMon = getMondayOfWeekUTC(start)
   const targetMon = getMondayOfWeekUTC(target)
@@ -147,17 +239,116 @@ function get21DayPhaseInfo(
   return { rank: weekNum, label: `${weekNum}. HAFTA` }
 }
 
+// Eski Word aktarımlarından gelen "14-15 Aralık almadı", "7 Aralık iptal 8 Aralık devam" gibi tarih notlarını temizler
+function isOperationalDateNote(segment: string): boolean {
+  const s = segment.toLocaleLowerCase('tr-TR').trim()
+  if (!s) return true
+  if (/\b(almadı|almadi|iptal|devam|dondurdu)\b/.test(s) && /\d/.test(s)) return true
+  if (/^\d{1,2}(\s*[-,]\s*\d{1,2})*\s*(ocak|şubat|subat|mart|nisan|mayıs|mayis|haziran|temmuz|ağustos|agustos|eylül|eylul|ekim|kasım|kasim|aralık|aralik)/i.test(s)) {
+    return true
+  }
+  return false
+}
+
+// Kurye / teslimat saati / nezaket cümlelerini ayıklayıp sadece mutfak/alerjen notunu bırakır
+function cleanAllergenNoteForKitchen(rawNote?: string | null): string {
+  if (!rawNote || !String(rawNote).trim()) return '-'
+
+  const chunks = String(rawNote)
+    .split(/\r?\n|\|/)
+    .map((c) => c.trim())
+    .filter(Boolean)
+
+  const foodChunks: string[] = []
+
+  chunks.forEach((chunk) => {
+    if (isOperationalDateNote(chunk)) return
+
+    const lower = chunk.toLocaleLowerCase('tr-TR')
+    // Sadece kurye / teslimat saati / teşekkür / üye adı satırlarını atla
+    const isPureLogistics =
+      (lower.includes('teslimat') ||
+        lower.includes('güvenliğe') ||
+        lower.includes('guvenlige') ||
+        lower.includes('08:00') ||
+        lower.includes('07:30') ||
+        lower.includes('erken çıktığım') ||
+        lower.includes('erken gitt') ||
+        lower.includes('iş yerime') ||
+        lower.includes('hafta sonu istemiyorum') ||
+        lower.includes('üye adı:') ||
+        lower.includes('uye adi:') ||
+        /^teşekkürler|^tesekkurler|^merhaba\.?$/i.test(lower)) &&
+      !(
+        lower.includes('yemiyorum') ||
+        lower.includes('alerji') ||
+        lower.includes('olmasın') ||
+        lower.includes('olmasin') ||
+        lower.includes('eklenmesin') ||
+        lower.includes('laktozsuz') ||
+        lower.includes('glutensiz') ||
+        lower.includes('süt ürünsüz') ||
+        lower.includes('tuzsuz') ||
+        lower.includes('az tuzlu') ||
+        lower.includes('salata') ||
+        lower.includes('balık') ||
+        lower.includes('tavuk') ||
+        lower.includes('mantar') ||
+        lower.includes('domates') ||
+        lower.includes('soğan') ||
+        lower.includes('peynir') ||
+        lower.includes('ekmek') ||
+        lower.includes('yumurta') ||
+        lower.includes('zeytin')
+      )
+
+    if (!isPureLogistics) {
+      foodChunks.push(chunk)
+    }
+  })
+
+  return foodChunks.length > 0 ? foodChunks.join(' | ') : '-'
+}
+
 export function extractCustomizationNote(order: any, deliveryNote?: string | null): string {
   const parts: string[] = []
   const rawTitle = String(order?.package_title || '')
+  const lowerAll = `${rawTitle} ${order?.special_ops_note || ''} ${order?.order_note || ''}`.toLocaleLowerCase('tr-TR')
 
   const bracketMatch = rawTitle.match(/\[(.*?)\]/)
   if (bracketMatch?.[1]) {
     parts.push(bracketMatch[1].trim())
   }
 
+  // Ofis paketi öğün detayı hem yeni (DB-) hem eski (WC-/WP-) siparişlerde görünsün
+  const isOfis = rawTitle.toLocaleLowerCase('tr-TR').includes('ofis')
+  if (isOfis && parts.length === 0) {
+    if (lowerAll.includes('1 ana + 2 ara') && lowerAll.includes('vejetaryen')) {
+      parts.push('1 Ana + 2 Ara (Vejetaryen)')
+    } else if (lowerAll.includes('1 ana + 1 ara') && lowerAll.includes('vejetaryen')) {
+      parts.push('1 Ana + 1 Ara (Vejetaryen)')
+    } else if (lowerAll.includes('1 ana + 2 ara')) {
+      parts.push('1 Ana + 2 Ara')
+    } else if (lowerAll.includes('1 ana + 1 ara')) {
+      parts.push('1 Ana + 1 Ara')
+    } else if (lowerAll.includes('vejetaryen')) {
+      parts.push('Vejetaryen Ofis')
+    } else {
+      parts.push('Tek Ana Öğün')
+    }
+  }
+
+  // Özel operasyon notlarından sadece tarih atlama olmayan gerçek mutfak/öğün notlarını al
   if (order?.special_ops_note && String(order.special_ops_note).trim()) {
-    parts.push(String(order.special_ops_note).trim())
+    const cleanOps = String(order.special_ops_note)
+      .split('|')
+      .map((s) => s.trim())
+      .filter((s) => s && !isOperationalDateNote(s))
+    cleanOps.forEach((c) => {
+      if (!parts.some((p) => p.toLocaleLowerCase('tr-TR') === c.toLocaleLowerCase('tr-TR'))) {
+        parts.push(c)
+      }
+    })
   }
 
   if (deliveryNote && String(deliveryNote).trim()) {
@@ -178,7 +369,11 @@ export function extractDietitianAndCalorieNote(order: any): string {
   const dashSplit = rawTitle.split(' - ')
   if (dashSplit.length > 1) {
     const calPart = dashSplit[1].replace(/\[.*?\]/g, '').trim()
-    if (calPart && !parts.includes(calPart)) {
+    if (
+      calPart &&
+      !/glutensiz|laktozsuz|süt ürünsüz/i.test(calPart) &&
+      !parts.includes(calPart)
+    ) {
       parts.push(calPart)
     }
   }
@@ -204,10 +399,20 @@ function isRecentlyChanged(
   }
 }
 
-function getCustomerGroupKey(order: any): string {
-  const cleanPhone = String(order?.customer_phone || '').replace(/\D/g, '').slice(-10)
-  const cleanName = String(order?.customer_name || '').trim().toLocaleLowerCase('tr-TR')
-  return cleanPhone || cleanName || String(order?.id || Math.random())
+interface SnapshotRow {
+  orderId: string
+  orderNumber: string
+  customerName: string
+  displayPkg: string
+  dietitianInfo: string
+  customInfo: string
+  allergenNote: string
+  qty: number
+}
+
+interface StoredSnapshot {
+  savedAt: string
+  rows: SnapshotRow[]
 }
 
 export async function exportStyledDispatchExcel(
@@ -220,44 +425,82 @@ export async function exportStyledDispatchExcel(
     return
   }
 
-  const customerGroups = new Map<string, any[]>()
-  dailyDispatchList.forEach((item) => {
-    const key = getCustomerGroupKey(item.orders)
-    const list = customerGroups.get(key) || []
-    list.push(item)
-    customerGroups.set(key, list)
-  })
+  // 1) Önceki Excel indirme kaydını (snapshot) Supabase'den çek (Gelen / Giden farkı için)
+  const snapshotKey = `production_excel_snapshot_${selectedDate}`
+  let prevSnapshot: StoredSnapshot | null = null
+  try {
+    const supabase = createClient()
+    const { data } = await supabase
+      .from('system_settings')
+      .select('value')
+      .eq('key', snapshotKey)
+      .single()
+    if (data?.value && Array.isArray(data.value.rows)) {
+      prevSnapshot = data.value as StoredSnapshot
+    }
+  } catch {
+    // İlk indirme: önceki snapshot yok
+  }
 
-  const groupedEntries = Array.from(customerGroups.values()).map((items) => {
-    items.sort((a, b) => {
-      const pkgA = getShortPackageName(a.orders?.package_title || '')
-      const pkgB = getShortPackageName(b.orders?.package_title || '')
-      const cmp = pkgA.localeCompare(pkgB, 'tr')
-      if (cmp !== 0) return cmp
-      return get21DayPhaseInfo(a, selectedDate).rank - get21DayPhaseInfo(b, selectedDate).rank
-    })
-    return items
-  })
+  const prevMap = new Map<string, SnapshotRow>()
+  if (prevSnapshot) {
+    prevSnapshot.rows.forEach((r) => prevMap.set(r.orderId, r))
+  }
 
-  groupedEntries.sort((groupA, groupB) => {
-    const firstA = groupA[0]
-    const firstB = groupB[0]
-    const pkgA = getShortPackageName(firstA?.orders?.package_title || '')
-    const pkgB = getShortPackageName(firstB?.orders?.package_title || '')
-    const cmpPkg = pkgA.localeCompare(pkgB, 'tr')
-    if (cmpPkg !== 0) return cmpPkg
+  // 2) Kübra Hanım'ın 15'li paket sırası -> Kalori (1200-1500-1800) -> 21 Günlük Hafta -> Ad Soyad
+  const sorted = [...dailyDispatchList].sort((a, b) => {
+    const ordA = a?.orders || {}
+    const ordB = b?.orders || {}
+    const shortA = getShortPackageName(ordA.package_title || '')
+    const shortB = getShortPackageName(ordB.package_title || '')
 
-    // 21 Günlük paketlerde 1. Hafta -> 2. Hafta -> 3. Hafta -> Juice sıralaması
-    const rankA = get21DayPhaseInfo(firstA, selectedDate).rank
-    const rankB = get21DayPhaseInfo(firstB, selectedDate).rank
+    const rankA = getProductionGroupRank(shortA, ordA.package_title || '')
+    const rankB = getProductionGroupRank(shortB, ordB.package_title || '')
     if (rankA !== rankB) return rankA - rankB
 
-    const nameA = firstA?.orders?.customer_name || ''
-    const nameB = firstB?.orders?.customer_name || ''
-    return nameA.localeCompare(nameB, 'tr')
+    const pkgCmp = shortA.localeCompare(shortB, 'tr')
+    if (pkgCmp !== 0) return pkgCmp
+
+    // 21 Günlük paketlerde 1. Hafta -> 2. Hafta -> 3. Hafta -> Juice
+    const phaseA = get21DayPhaseInfo(a, selectedDate).rank
+    const phaseB = get21DayPhaseInfo(b, selectedDate).rank
+    if (phaseA !== phaseB) return phaseA - phaseB
+
+    // Grup içi kalori sıralaması (1200 -> 1500 -> 1800)
+    const calA = extractCalorieNumber(ordA)
+    const calB = extractCalorieNumber(ordB)
+    if (calA !== calB) return calA - calB
+
+    return String(ordA.customer_name || '').localeCompare(String(ordB.customer_name || ''), 'tr')
   })
 
-  const sorted = groupedEntries.flat()
+  // Mevcut günün snapshot verisini hazırla ve gidenleri (iptal/dondurulanları) bul
+  const currentOrderIds = new Set<string>()
+  const currentSnapshotRows: SnapshotRow[] = sorted.map((item) => {
+    const order = item.orders || {}
+    const orderId = String(order.id || item.order_id || '')
+    currentOrderIds.add(orderId)
+
+    const shortPkg = getShortPackageName(order.package_title || '')
+    const phaseLabel = get21DayPhaseInfo(item, selectedDate).label
+    const displayPkg = phaseLabel ? `${shortPkg} (${phaseLabel})` : shortPkg
+    const deliveryNote = String(item.delivery_note || '').trim()
+
+    return {
+      orderId,
+      orderNumber: String(order.order_number || '-'),
+      customerName: String(order.customer_name || '-'),
+      displayPkg,
+      dietitianInfo: extractDietitianAndCalorieNote(order),
+      customInfo: extractCustomizationNote(order, deliveryNote),
+      allergenNote: cleanAllergenNoteForKitchen(order.order_note),
+      qty: Number(item.package_quantity || 1),
+    }
+  })
+
+  const removedRows: SnapshotRow[] = prevSnapshot
+    ? prevSnapshot.rows.filter((r) => !currentOrderIds.has(r.orderId))
+    : []
 
   const wb = new ExcelJS.Workbook()
   wb.creator = 'DietBox'
@@ -294,7 +537,7 @@ export async function exportStyledDispatchExcel(
   ]
 
   ws.columns = [
-    { width: 12 },
+    { width: 14 },
     { width: 22 },
     { width: 28 },
     { width: 20 },
@@ -321,7 +564,7 @@ export async function exportStyledDispatchExcel(
   ws.mergeCells(2, 1, 2, headers.length)
   const legendCell = ws.getCell('A2')
   legendCell.value = toUpperTR(
-    'RENK BİLGİLENDİRME: SARI HÜCRE = SON 48 SAATTE PAKET / KALORİ DEĞİŞİKLİĞİ VEYA CUMARTESİ/PAZAR MENÜ DEĞİŞİKLİĞİ'
+    'RENK BİLGİLENDİRME: AÇIK YEŞİL = ÖNCEKİ İNDİRMEDEN SONRA YENİ EKLENEN | KIRMIZI = İPTAL / GİDEN | SARI = PAKET / KALORİ / PAZAR MENÜSÜ DEĞİŞİKLİĞİ'
   )
   legendCell.font = { name: 'Calibri', italic: true, size: 8, color: { argb: 'FF475569' } }
   legendCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF8FAFC' } }
@@ -339,73 +582,137 @@ export async function exportStyledDispatchExcel(
     cell.border = thinBorder
   })
 
+  // 3) Satırları yaz (2 veya daha fazla paket alanları alt alta 1 PAKET olarak ayrı satırlara aç)
   sorted.forEach((item) => {
     const order = item.orders || {}
+    const orderId = String(order.id || item.order_id || '')
     const shortPkg = getShortPackageName(order.package_title || '')
     const phaseLabel = get21DayPhaseInfo(item, selectedDate).label
     const displayPkg = phaseLabel ? `${shortPkg} (${phaseLabel})` : shortPkg
 
-    const qty = Number(item.package_quantity || 1)
+    const qty = Math.max(1, Number(item.package_quantity || 1))
     const dietitianInfo = extractDietitianAndCalorieNote(order)
     const deliveryNote = String(item.delivery_note || '').trim()
     const customInfo = extractCustomizationNote(order, deliveryNote)
-    const allergenNote = (order.order_note || '').trim() || '-'
+    const allergenNote = cleanAllergenNoteForKitchen(order.order_note)
 
     const pkgChanged = isRecentlyChanged(order, 'package', selectedDate)
     const calChanged = isRecentlyChanged(order, 'calorie', selectedDate)
     const isMenuOverride = deliveryNote.toLocaleUpperCase('tr-TR').includes('PAZAR MENÜSÜ')
 
-    const row = ws.addRow([
-      toUpperTR(qty > 1 ? `${qty} PAKET\n(ÇİFT)` : '1 PAKET'),
-      toUpperTR(order.customer_name || '-'),
-      toUpperTR(pkgChanged ? `${displayPkg}\n(PAKET DEĞİŞTİ)` : displayPkg),
-      toUpperTR(calChanged ? `${dietitianInfo}\n(KALORİ DEĞİŞTİ)` : dietitianInfo),
-      toUpperTR(customInfo),
-      toUpperTR(allergenNote),
-      toUpperTR(order.order_number || '-'),
-    ])
+    const prevRow = prevMap.get(orderId)
+    const isNewlyAdded = Boolean(prevSnapshot) && (!prevRow || qty > prevRow.qty)
 
-    const lineEstimate = Math.max(
-      2,
-      Math.ceil(allergenNote.length / 30) + 1,
-      Math.ceil(customInfo.length / 22) + 1
-    )
-    row.height = Math.max(26, lineEstimate * 13)
+    for (let copyIdx = 0; copyIdx < qty; copyIdx++) {
+      const isThisCopyNew = Boolean(prevSnapshot) && (!prevRow || copyIdx >= prevRow.qty)
 
-    const isDouble = qty > 1
-    const hasAllergen = allergenNote !== '-'
+      const row = ws.addRow([
+        toUpperTR(isThisCopyNew ? '1 PAKET\n(YENİ)' : '1 PAKET'),
+        toUpperTR(order.customer_name || '-'),
+        toUpperTR(pkgChanged ? `${displayPkg}\n(PAKET DEĞİŞTİ)` : displayPkg),
+        toUpperTR(calChanged ? `${dietitianInfo}\n(KALORİ DEĞİŞTİ)` : dietitianInfo),
+        toUpperTR(customInfo),
+        toUpperTR(allergenNote),
+        toUpperTR(order.order_number || '-'),
+      ])
 
-    row.eachCell({ includeEmpty: true }, (cell, colNumber) => {
-      let fgColor = 'FFFFFFFF'
-      let fontColor = 'FF0F172A'
-      let isBold = colNumber === 2 || colNumber === 3
+      const lineEstimate = Math.max(
+        2,
+        Math.ceil(allergenNote.length / 30) + 1,
+        Math.ceil(customInfo.length / 22) + 1
+      )
+      row.height = Math.max(26, lineEstimate * 13)
 
-      if (colNumber === 3 && pkgChanged) {
-        fgColor = 'FFFDE047'
-        fontColor = 'FF713F12'
-        isBold = true
-      } else if (colNumber === 4 && calChanged) {
-        fgColor = 'FFFDE047'
-        fontColor = 'FF713F12'
-        isBold = true
-      } else if (colNumber === 5 && isMenuOverride) {
-        fgColor = 'FFFDE047'
-        fontColor = 'FF713F12'
-        isBold = true
-      } else if ((colNumber === 1 && isDouble) || (colNumber === 6 && hasAllergen)) {
-        isBold = true
-      }
+      const hasAllergen = allergenNote !== '-'
 
-      cell.font = { name: 'Calibri', bold: isBold, size: 9.5, color: { argb: fontColor } }
-      cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: fgColor } }
-      cell.alignment = {
-        horizontal: colNumber === 1 || colNumber === 7 ? 'center' : 'left',
-        vertical: 'middle',
-        wrapText: true,
-      }
-      cell.border = thinBorder
-    })
+      row.eachCell({ includeEmpty: true }, (cell, colNumber) => {
+        let fgColor = isThisCopyNew || isNewlyAdded ? 'FFDCFCE7' : 'FFFFFFFF'
+        let fontColor = isThisCopyNew || isNewlyAdded ? 'FF14532D' : 'FF0F172A'
+        let isBold = colNumber === 2 || colNumber === 3 || (colNumber === 6 && hasAllergen)
+
+        if (colNumber === 3 && pkgChanged) {
+          fgColor = 'FFFDE047'
+          fontColor = 'FF713F12'
+          isBold = true
+        } else if (colNumber === 4 && calChanged) {
+          fgColor = 'FFFDE047'
+          fontColor = 'FF713F12'
+          isBold = true
+        } else if (colNumber === 5 && isMenuOverride) {
+          fgColor = 'FFFDE047'
+          fontColor = 'FF713F12'
+          isBold = true
+        }
+
+        cell.font = { name: 'Calibri', bold: isBold, size: 9.5, color: { argb: fontColor } }
+        cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: fgColor } }
+        cell.alignment = {
+          horizontal: colNumber === 1 || colNumber === 7 ? 'center' : 'left',
+          vertical: 'middle',
+          wrapText: true,
+        }
+        cell.border = thinBorder
+      })
+    }
   })
+
+  // 4) Önceki indirmeden sonra listeden çıkan (iptal/dondurulan) üyeleri en altta KIRMIZI göster
+  if (removedRows.length > 0) {
+    const sepRow = ws.addRow([
+      toUpperTR(`ÖNCEKİ İNDİRMEDEN SONRA ÇIKANLAR / İPTAL EDİLENLER (${removedRows.length} ÜYE)`),
+    ])
+    ws.mergeCells(sepRow.number, 1, sepRow.number, headers.length)
+    sepRow.height = 22
+    const sepCell = sepRow.getCell(1)
+    sepCell.font = { name: 'Calibri', bold: true, size: 10, color: { argb: 'FFFFFFFF' } }
+    sepCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFB91C1C' } }
+    sepCell.alignment = { horizontal: 'center', vertical: 'middle' }
+
+    removedRows.forEach((rem) => {
+      const row = ws.addRow([
+        toUpperTR('İPTAL / GİDEN'),
+        toUpperTR(rem.customerName),
+        toUpperTR(rem.displayPkg),
+        toUpperTR(rem.dietitianInfo),
+        toUpperTR(rem.customInfo),
+        toUpperTR(rem.allergenNote),
+        toUpperTR(rem.orderNumber),
+      ])
+      row.height = 26
+      row.eachCell({ includeEmpty: true }, (cell, colNumber) => {
+        cell.font = { name: 'Calibri', bold: colNumber <= 3, size: 9.5, color: { argb: 'FF991B1B' } }
+        cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFEE2E2' } }
+        cell.alignment = {
+          horizontal: colNumber === 1 || colNumber === 7 ? 'center' : 'left',
+          vertical: 'middle',
+          wrapText: true,
+        }
+        cell.border = thinBorder
+      })
+    })
+  }
+
+  // 5) Yeni snapshot'ı kaydet (yanlışlıkla arka arkaya indirmede 10 dk içinde önceki snapshot'ı ezme)
+  const shouldSaveSnapshot =
+    !prevSnapshot ||
+    Date.now() - new Date(prevSnapshot.savedAt || 0).getTime() > 10 * 60 * 1000
+
+  if (shouldSaveSnapshot) {
+    fetch('/api/admin', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        action: 'save_system_setting',
+        payload: {
+          key: snapshotKey,
+          value: {
+            savedAt: new Date().toISOString(),
+            rows: currentSnapshotRows,
+          },
+        },
+      }),
+    }).catch(() => {})
+  }
 
   const buffer = await wb.xlsx.writeBuffer()
   const blob = new Blob([buffer], {

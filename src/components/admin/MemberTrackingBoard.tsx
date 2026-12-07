@@ -195,6 +195,8 @@ export default function MemberTrackingBoard({
         list = list.filter((o) => Boolean((o.order_note || '').trim()))
       } else if (scheduleFilter === 'expiring_tomorrow') {
         list = list.filter((o) => o.daysUntilEnd === 1)
+      } else if (scheduleFilter === 'missing_calorie') {
+        list = list.filter((o) => o.dietitianSummary === '-')
       } else {
         list = list.filter((o) => o.delivery_schedule_type === scheduleFilter)
       }
@@ -405,6 +407,7 @@ export default function MemberTrackingBoard({
           {[
             { key: 'all', label: 'Tümü' },
             { key: 'expiring_tomorrow', label: 'Yarın Son' },
+            { key: 'missing_calorie', label: 'Kalorisi Eksik' },
             { key: 'except_sunday', label: 'Pazar Hariç' },
             { key: 'weekdays_only', label: 'H.Sonu Hariç' },
             { key: 'allergen', label: 'Notu Olanlar' },
@@ -415,7 +418,9 @@ export default function MemberTrackingBoard({
               onClick={() => setScheduleFilter(f.key)}
               className={`px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer transition ${
                 scheduleFilter === f.key
-                  ? 'bg-emerald-600 text-white'
+                  ? f.key === 'missing_calorie'
+                    ? 'bg-amber-500 text-white'
+                    : 'bg-emerald-600 text-white'
                   : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
               }`}
             >
@@ -537,9 +542,13 @@ export default function MemberTrackingBoard({
                   </td>
 
                   <td className="p-3 max-w-xs space-y-1">
-                    {o.dietitianSummary !== '-' && (
+                    {o.dietitianSummary !== '-' ? (
                       <span className="block font-semibold text-emerald-800">
                         {o.dietitianSummary}
+                      </span>
+                    ) : (
+                      <span className="inline-block bg-amber-100 text-amber-900 border border-amber-300 px-2 py-0.5 rounded font-bold text-[10px]">
+                        Kalori Girilmedi
                       </span>
                     )}
                     {o.order_note && (
