@@ -31,6 +31,7 @@ interface Props {
 }
 
 type BoardTab = 'ending' | 'starting' | 'frozen' | 'special' | 'balances'
+type TempAddrMode = 'single' | 'weekends' | 'multi'
 
 const SCHEDULE_LABELS: Record<string, string> = {
   every_day_sat_double: 'H.Sonu Dahil',
@@ -53,6 +54,17 @@ function formatDateTR(dateStr?: string | null): string {
     return format(parseISO(String(dateStr).slice(0, 10)), 'dd.MM.yyyy')
   } catch {
     return String(dateStr)
+  }
+}
+
+function formatShortDayTR(dateStr?: string | null): string {
+  if (!dateStr) return ''
+  try {
+    const d = parseISO(String(dateStr).slice(0, 10))
+    const dow = d.getDay()
+    return WEEKDAY_NAMES[dow] || (dow === 0 ? 'Paz' : '')
+  } catch {
+    return ''
   }
 }
 
@@ -165,8 +177,11 @@ export default function MemberTrackingBoard({
   const [convertDays, setConvertDays] = useState('')
 
   const [showTempAddress, setShowTempAddress] = useState(false)
+  const [tempAddrMode, setTempAddrMode] = useState<TempAddrMode>('weekends')
   const [tempAddrDate, setTempAddrDate] = useState('')
+  const [selectedTempDates, setSelectedTempDates] = useState<string[]>([])
   const [tempAddrText, setTempAddrText] = useState('')
+  const [applyingTempAddr, setApplyingTempAddr] = useState(false)
 
   const todayStr = format(new Date(), 'yyyy-MM-dd')
 
@@ -220,6 +235,31 @@ export default function MemberTrackingBoard({
       }
     })
   }, [orders, deliveries, todayStr])
+
+  const editingOrderScheduledDates = useMemo(() => {
+    if (!editingOrder) return []
+    const list = deliveries
+      .filter(
+        (d) =>
+          d.order_id === editingOrder.id &&
+          d.status === 'scheduled' &&
+          String(d.delivery_date || '') >= todayStr
+      )
+      .map((d) => String(d.delivery_date).slice(0, 10))
+    return Array.from(new Set(list)).sort()
+  }, [editingOrder, deliveries, todayStr])
+
+  const editingOrderSaturdayDates = useMemo(
+    () =>
+      editingOrderScheduledDates.filter((d) => {
+        try {
+          return parseISO(d).getDay() === 6
+        } catch {
+          return false
+        }
+      }),
+    [editingOrderScheduledDates]
+  )
 
   const counts = useMemo(() => {
     return {
@@ -307,8 +347,87 @@ export default function MemberTrackingBoard({
     setConvertTargetPkg('')
     setConvertDays(String(order.remainingDays || order.duration_days || ''))
     setShowTempAddress(false)
+    setTempAddrMode('weekends')
     setTempAddrDate('')
+    setSelectedTempDates([])
     setTempAddrText('')
+  }
+
+  const getTargetTempDates = (): string[] => {
+    if (tempAddrMode === 'weekends') return editingOrderSaturdayDates
+    if (tempAddrMode === 'single') return tempAddrDate ? [tempAddrDate] : []
+    return Array.from(new Set(selectedTempDates)).sort()
+  }
+
+  const toggleTempDateChip = (dateStr: string) => {
+    setSelectedTempDates((prev) =>
+      prev.includes(dateStr) ? prev.filter((d) => d !== dateStr) : [...prev, dateStr].sort()
+    )
+  }
+
+  const toggleWeekdayDates = (weekday: number) => {
+    const matching = editingOrderScheduledDates.filter((d) => {
+      try {
+        return parseISO(d).getDay() === weekday
+      } catch {
+        return false
+      }
+    })
+    if (matching.length === 0) return
+
+    const allAlreadySelected = matching.every((d) => selectedTempDates.includes(d))
+    if (allAlreadySelected) {
+      setSelectedTempDates((prev) => prev.filter((d) => !matching.includes(d)))
+    } else {
+      setSelectedTempDates((prev) => Array.from(new Set([...prev, ...matching])).sort())
+    }
+  }
+
+  const handleApplyTempAddressesNow = async () => {
+    if (!editingOrder) return
+    const datesToApply = getTargetTempDates()
+    const cleanAddr = tempAddrText.trim()
+
+    if (datesToApply.length === 0) {
+      alert('Lütfen en az bir tarih veya hafta günü seçin.')
+      return
+    }
+    if (!cleanAddr) {
+      alert('Lütfen seçili günlerde gidecek adresi yazın.')
+      return
+    }
+
+    setApplyingTempAddr(true)
+    try {
+      const nextTemp = { ...(editingOrder.temp_address_changes || {}) }
+      for (const dStr of datesToApply) {
+        const res = await fetch('/api/admin/operations', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            action: 'update_order_ops',
+            payload: {
+              orderId: editingOrder.id,
+              temp_address_date: dStr,
+              temp_address_text: cleanAddr,
+            },
+          }),
+        })
+        if (res.ok) {
+          nextTemp[dStr] = cleanAddr
+        }
+      }
+      setEditingOrder((prev: any) =>
+        prev ? { ...prev, temp_address_changes: nextTemp } : prev
+      )
+      setTempAddrText('')
+      setTempAddrDate('')
+      setSelectedTempDates([])
+      onRefresh()
+      alert(`${datesToApply.length} teslimat günü için özel adres kaydedildi!`)
+    } finally {
+      setApplyingTempAddr(false)
+    }
   }
 
   const applyConvertedPackageTitle = (pkgName: string, daysStr: string) => {
@@ -327,6 +446,7 @@ export default function MemberTrackingBoard({
     if (!editingOrder) return
     setSavingEdit(true)
     try {
+      const pendingDates = showTempAddress && tempAddrText.trim() ? getTargetTempDates() : []
       const payload: Record<string, any> = {
         orderId: editingOrder.id,
         package_title: editingOrder.package_title || '',
@@ -340,8 +460,8 @@ export default function MemberTrackingBoard({
         balance_due: Number(editingOrder.balance_due) || 0,
       }
 
-      if (showTempAddress && tempAddrDate && tempAddrText.trim()) {
-        payload.temp_address_date = tempAddrDate
+      if (pendingDates.length > 0) {
+        payload.temp_address_date = pendingDates[0]
         payload.temp_address_text = tempAddrText.trim()
       }
 
@@ -353,7 +473,23 @@ export default function MemberTrackingBoard({
           payload,
         }),
       })
+
       if (res.ok) {
+        // Birden fazla tarih seçildiyse kalan günleri sırayla işle
+        for (let i = 1; i < pendingDates.length; i++) {
+          await fetch('/api/admin/operations', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              action: 'update_order_ops',
+              payload: {
+                orderId: editingOrder.id,
+                temp_address_date: pendingDates[i],
+                temp_address_text: tempAddrText.trim(),
+              },
+            }),
+          })
+        }
         setEditingOrder(null)
         onRefresh()
       } else {
@@ -404,6 +540,7 @@ export default function MemberTrackingBoard({
   }
 
   const isSelectedConvertPkgFixed = hasFixedDaysInTitle(convertTargetPkg)
+  const activeTargetDatesCount = getTargetTempDates().length
 
   return (
     <div className="space-y-5">
@@ -519,7 +656,7 @@ export default function MemberTrackingBoard({
               <th className="p-3">Tarih Aralığı &amp; Kalan</th>
               <th className="p-3">Paket &amp; Plan</th>
               <th className="p-3">Diyetisyen / Kalori &amp; Notlar</th>
-              <th className="p-3">Özel Not / 1 Günlük Adres / Bakiye</th>
+              <th className="p-3">Özel Not / Özel Gün Adresleri / Bakiye</th>
               <th className="p-3 text-right">İşlem</th>
             </tr>
           </thead>
@@ -530,10 +667,9 @@ export default function MemberTrackingBoard({
                   ? o.excluded_weekdays.map((d: number) => WEEKDAY_NAMES[d] || d).join(', ') +
                     ' Hariç'
                   : ''
-              const tempAddressEntries = Object.entries(o.temp_address_changes || {}) as [
-                string,
-                string,
-              ][]
+              const tempAddressEntries = (
+                Object.entries(o.temp_address_changes || {}) as [string, string][]
+              ).sort(([a], [b]) => a.localeCompare(b))
 
               return (
                 <tr key={o.id} className="hover:bg-slate-50/70">
@@ -640,15 +776,22 @@ export default function MemberTrackingBoard({
                         {o.special_ops_note}
                       </span>
                     )}
-                    {tempAddressEntries.map(([dKey, addrVal]) => (
+                    {tempAddressEntries.slice(0, 3).map(([dKey, addrVal]) => (
                       <span
                         key={dKey}
                         className="block bg-indigo-50 text-indigo-900 border border-indigo-200 px-2 py-1 rounded text-[11px] font-semibold"
                       >
-                        <strong className="text-indigo-700">{formatDateTR(dKey)} Adres:</strong>{' '}
+                        <strong className="text-indigo-700">
+                          {formatDateTR(dKey)} ({formatShortDayTR(dKey)}):
+                        </strong>{' '}
                         {addrVal}
                       </span>
                     ))}
+                    {tempAddressEntries.length > 3 && (
+                      <span className="block text-[10px] font-bold text-indigo-700">
+                        +{tempAddressEntries.length - 3} özel gün adresi daha (Düzenle&apos;den görün)
+                      </span>
+                    )}
                     {Number(o.balance_due || 0) > 0 && (
                       <div className="flex items-center gap-1.5">
                         <span className="bg-red-600 text-white font-extrabold px-2 py-0.5 rounded text-[11px]">
@@ -732,7 +875,7 @@ export default function MemberTrackingBoard({
                 }`}
               >
                 <MapPin className="w-3.5 h-3.5" />
-                1 Günlük Adres Değişikliği &amp; Tarih
+                Hafta Sonu / Özel Gün Adresi
               </button>
             </div>
 
@@ -801,12 +944,127 @@ export default function MemberTrackingBoard({
               </div>
             )}
 
+            {/* HAFTA SONU / ÇOKLU GÜN / TEK GÜN ÖZEL ADRES PANELİ */}
             {showTempAddress && (
               <div className="bg-indigo-50/70 border border-indigo-200 rounded-2xl p-4 space-y-3">
-                <span className="block text-xs font-extrabold text-indigo-950">
-                  1 Günlük Geçici Adres Değişikliği Ekle
-                </span>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="block text-xs font-extrabold text-indigo-950">
+                    Hafta Sonu / Belirli Günler İçin Özel Adres Tanımla
+                  </span>
+                  <div className="flex flex-wrap gap-1 bg-white p-1 rounded-xl border border-indigo-200">
+                    {[
+                      { id: 'weekends', label: `Hafta Sonları (${editingOrderSaturdayDates.length} Cmt)` },
+                      { id: 'multi', label: 'Belirli Günler / Tarihler' },
+                      { id: 'single', label: 'Tek Gün' },
+                    ].map((m) => (
+                      <button
+                        key={m.id}
+                        type="button"
+                        onClick={() => setTempAddrMode(m.id as TempAddrMode)}
+                        className={`px-2.5 py-1 rounded-lg text-[11px] font-bold cursor-pointer transition ${
+                          tempAddrMode === m.id
+                            ? 'bg-indigo-600 text-white'
+                            : 'text-indigo-900 hover:bg-indigo-50'
+                        }`}
+                      >
+                        {m.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {tempAddrMode === 'weekends' && (
+                  <div className="bg-white border border-indigo-200 rounded-xl p-3 text-[11px] text-indigo-950 space-y-1">
+                    {editingOrderSaturdayDates.length > 0 ? (
+                      <>
+                        <p className="font-bold">
+                          Hafta içi kalıcı adres (iş), hafta sonları (Cumartesi + Pazar) aşağıdaki{' '}
+                          {editingOrderSaturdayDates.length} tarihte gireceğiniz ev adresine gider:
+                        </p>
+                        <div className="flex flex-wrap gap-1 pt-1">
+                          {editingOrderSaturdayDates.map((d) => (
+                            <span
+                              key={d}
+                              className="bg-indigo-100 text-indigo-900 font-bold px-2 py-0.5 rounded"
+                            >
+                              {formatDateTR(d)} (Cmt)
+                            </span>
+                          ))}
+                        </div>
+                      </>
+                    ) : (
+                      <p className="text-amber-800 font-semibold">
+                        Bu siparişte gelecek Cumartesi teslimatı görünmüyor.
+                      </p>
+                    )}
+                  </div>
+                )}
+
+                {tempAddrMode === 'multi' && (
+                  <div className="bg-white border border-indigo-200 rounded-xl p-3 space-y-2.5">
+                    <div>
+                      <span className="block text-[11px] font-bold text-indigo-900 mb-1.5">
+                        1. Haftanın Günlerine Göre Hızlı Seç (Örn: Salı &amp; Perşembe İş Adresi):
+                      </span>
+                      <div className="flex flex-wrap gap-1.5">
+                        {[1, 2, 3, 4, 5, 6].map((dow) => {
+                          const matching = editingOrderScheduledDates.filter((d) => {
+                            try {
+                              return parseISO(d).getDay() === dow
+                            } catch {
+                              return false
+                            }
+                          })
+                          const allSel =
+                            matching.length > 0 &&
+                            matching.every((d) => selectedTempDates.includes(d))
+                          return (
+                            <button
+                              key={dow}
+                              type="button"
+                              disabled={matching.length === 0}
+                              onClick={() => toggleWeekdayDates(dow)}
+                              className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border cursor-pointer transition disabled:opacity-35 ${
+                                allSel
+                                  ? 'bg-indigo-600 text-white border-indigo-600'
+                                  : 'bg-indigo-50 text-indigo-900 border-indigo-200 hover:bg-indigo-100'
+                              }`}
+                            >
+                              {WEEKDAY_NAMES[dow]} ({matching.length})
+                            </button>
+                          )
+                        })}
+                      </div>
+                    </div>
+
+                    <div>
+                      <span className="block text-[11px] font-bold text-indigo-900 mb-1.5">
+                        2. Veya Kalan Teslimat Günlerinden Tek Tek İşaretleyin ({selectedTempDates.length} seçili):
+                      </span>
+                      <div className="flex flex-wrap gap-1.5 max-h-28 overflow-y-auto">
+                        {editingOrderScheduledDates.map((d) => {
+                          const active = selectedTempDates.includes(d)
+                          return (
+                            <button
+                              key={d}
+                              type="button"
+                              onClick={() => toggleTempDateChip(d)}
+                              className={`px-2 py-1 rounded-lg text-[10.5px] font-bold border cursor-pointer transition ${
+                                active
+                                  ? 'bg-indigo-600 text-white border-indigo-600'
+                                  : 'bg-slate-50 text-slate-700 border-slate-200 hover:border-indigo-400'
+                              }`}
+                            >
+                              {formatDateTR(d)} ({formatShortDayTR(d)})
+                            </button>
+                          )
+                        })}
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {tempAddrMode === 'single' && (
                   <div>
                     <label className="block text-[11px] font-bold text-indigo-900 mb-1">
                       Geçerli Tarih *
@@ -815,48 +1073,68 @@ export default function MemberTrackingBoard({
                       type="date"
                       value={tempAddrDate}
                       onChange={(e) => setTempAddrDate(e.target.value)}
-                      className="w-full border border-indigo-300 bg-white rounded-xl px-3 py-2 text-xs font-bold"
+                      className="w-full sm:w-56 border border-indigo-300 bg-white rounded-xl px-3 py-2 text-xs font-bold"
                     />
                   </div>
-                  <div className="sm:col-span-2">
+                )}
+
+                <div className="flex flex-col sm:flex-row gap-2 items-stretch sm:items-end">
+                  <div className="flex-1">
                     <label className="block text-[11px] font-bold text-indigo-900 mb-1">
-                      O Gün Gidecek Adres (İlçe / Mahalle / Açık Adres)
+                      Seçili Günlerde Gidecek Adres (İlçe / Mahalle / Açık Adres)
                     </label>
                     <input
                       type="text"
-                      placeholder="Örn: Beşiktaş / Etiler - İş yeri adresi..."
+                      placeholder="Örn: Kadıköy / Suadiye - Ev adresi..."
                       value={tempAddrText}
                       onChange={(e) => setTempAddrText(e.target.value)}
                       className="w-full border border-indigo-300 bg-white rounded-xl px-3 py-2 text-xs"
                     />
                   </div>
+                  <button
+                    type="button"
+                    disabled={applyingTempAddr || activeTargetDatesCount === 0 || !tempAddrText.trim()}
+                    onClick={handleApplyTempAddressesNow}
+                    className="bg-indigo-600 hover:bg-indigo-700 disabled:opacity-45 text-white text-xs font-bold px-4 py-2 rounded-xl cursor-pointer transition shrink-0"
+                  >
+                    {applyingTempAddr
+                      ? 'Uygulanıyor...'
+                      : `Seçili ${activeTargetDatesCount} Güne Uygula`}
+                  </button>
                 </div>
 
                 {editingOrder.temp_address_changes &&
                   Object.keys(editingOrder.temp_address_changes).length > 0 && (
                     <div className="space-y-1.5 pt-2 border-t border-indigo-200">
                       <span className="text-[11px] font-bold text-indigo-900 block">
-                        Kayıtlı 1 Günlük Adresler:
+                        Kayıtlı Özel Gün Adresleri ({Object.keys(editingOrder.temp_address_changes).length}):
                       </span>
-                      {(Object.entries(editingOrder.temp_address_changes) as [string, string][]).map(
-                        ([dKey, val]) => (
-                          <div
-                            key={dKey}
-                            className="flex items-center justify-between gap-2 bg-white border border-indigo-200 rounded-lg px-3 py-1.5 text-[11px]"
-                          >
-                            <span>
-                              <strong>{formatDateTR(dKey)}:</strong> {val}
-                            </span>
-                            <button
-                              type="button"
-                              onClick={() => handleDeleteTempAddress(editingOrder.id, dKey)}
-                              className="text-red-500 hover:text-red-700 p-1 cursor-pointer"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          </div>
+                      <div className="space-y-1 max-h-36 overflow-y-auto pr-1">
+                        {(
+                          Object.entries(editingOrder.temp_address_changes) as [string, string][]
                         )
-                      )}
+                          .sort(([a], [b]) => a.localeCompare(b))
+                          .map(([dKey, val]) => (
+                            <div
+                              key={dKey}
+                              className="flex items-center justify-between gap-2 bg-white border border-indigo-200 rounded-lg px-3 py-1.5 text-[11px]"
+                            >
+                              <span>
+                                <strong>
+                                  {formatDateTR(dKey)} ({formatShortDayTR(dKey)}):
+                                </strong>{' '}
+                                {val}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteTempAddress(editingOrder.id, dKey)}
+                                className="text-red-500 hover:text-red-700 p-1 cursor-pointer shrink-0"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          ))}
+                      </div>
                     </div>
                   )}
               </div>
@@ -917,7 +1195,7 @@ export default function MemberTrackingBoard({
 
               <div className="sm:col-span-2">
                 <label className="block text-xs font-bold text-slate-700 mb-1">
-                  Kalıcı Açık Adres (Değişirse Excel&apos;de Sarı Vurgulanır)
+                  Kalıcı Açık Adres (Hafta İçi / Varsayılan Adres — Değişirse Excel&apos;de Sarı Vurgulanır)
                 </label>
                 <textarea
                   rows={2}
