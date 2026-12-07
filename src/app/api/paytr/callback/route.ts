@@ -2,6 +2,7 @@
 import { NextResponse } from 'next/server'
 import crypto from 'crypto'
 import { createAdminClient } from '@/lib/supabase/server'
+import { sendOrderEmails } from '@/lib/mailer'
 
 export async function POST(request: Request) {
   try {
@@ -42,18 +43,22 @@ export async function POST(request: Request) {
         ? `DB-${merchant_oid.slice(2)}`
         : merchant_oid
 
-    // Ana siparişi bul
+    // Ana siparişi tüm mail alanlarıyla birlikte bul
     const { data: primaryOrders } = await supabase
       .from('orders')
-      .select('id, order_number, customer_phone, customer_email, grand_total, created_at')
+      .select('*')
       .or(`order_number.eq.${formattedOrderNo},order_number.eq.${merchant_oid}`)
 
-    const targetOrderIds = new Set<string>((primaryOrders || []).map((o) => o.id))
+    const matchedOrdersMap = new Map<string, any>()
+    for (const o of primaryOrders || []) {
+      matchedOrdersMap.set(o.id, o)
+    }
+
     const primary = primaryOrders?.[0]
     const paidTotalTL = Number(total_amount || 0) / 100
 
-    // Çoklu sepet kontrolü: PayTR'den çekilen toplam tutar tek siparişten büyükse
-    // aynı müşterinin ±2 dakika içinde açılmış diğer bekleyen PayTR siparişlerini de dahil et
+    // Çoklu sepet kontrolü: PayTR tutarı tek siparişten büyükse
+    // aynı müşterinin ±2 dk içindeki diğer bekleyen PayTR siparişlerini tutar tamamlanana kadar ekle
     if (primary && paidTotalTL > Number(primary.grand_total || 0) + 0.5) {
       const baseTime = new Date(primary.created_at).getTime()
       const fromIso = new Date(baseTime - 2 * 60 * 1000).toISOString()
@@ -61,11 +66,13 @@ export async function POST(request: Request) {
 
       let siblingQuery = supabase
         .from('orders')
-        .select('id, grand_total')
+        .select('*')
         .eq('payment_method', 'paytr')
         .eq('status', 'pending_payment')
+        .neq('id', primary.id)
         .gte('created_at', fromIso)
         .lte('created_at', toIso)
+        .order('created_at', { ascending: true })
 
       if (primary.customer_phone) {
         siblingQuery = siblingQuery.eq('customer_phone', primary.customer_phone)
@@ -74,15 +81,28 @@ export async function POST(request: Request) {
       }
 
       const { data: siblings } = await siblingQuery
+      let runningTotal = Number(primary.grand_total || 0)
+
       for (const s of siblings || []) {
-        targetOrderIds.add(s.id)
+        const sTotal = Number(s.grand_total || 0)
+        if (runningTotal + sTotal <= paidTotalTL + 1) {
+          matchedOrdersMap.set(s.id, s)
+          runningTotal += sTotal
+        }
+        if (Math.abs(runningTotal - paidTotalTL) <= 1) break
       }
     }
 
-    const orderIds = Array.from(targetOrderIds)
+    const matchedOrders = Array.from(matchedOrdersMap.values())
+    const orderIds = matchedOrders.map((o) => o.id)
 
     if (status === 'success') {
       if (orderIds.length > 0) {
+        // Sadece henüz onaylanmamış olanları seç (PayTR tekrar bildiriminde çift maili önler)
+        const newlyPaidOrders = matchedOrders.filter(
+          (o) => o.payment_status !== 'paid' || o.status === 'pending_payment'
+        )
+
         await supabase
           .from('orders')
           .update({ payment_status: 'paid', status: 'active', balance_due: 0 })
@@ -93,13 +113,43 @@ export async function POST(request: Request) {
           .update({ status: 'scheduled' })
           .in('order_id', orderIds)
           .eq('status', 'pending_payment')
+
+        // Müşteri + Admin onay e-postalarını gönder (mail hatası PayTR OK cevabını bozmasın)
+        for (const ord of newlyPaidOrders) {
+          try {
+            await sendOrderEmails({
+              orderNumber: ord.order_number,
+              customerName: ord.customer_name,
+              customerEmail: ord.customer_email || null,
+              customerPhone: ord.customer_phone,
+              packageTitle: ord.package_title,
+              durationDays: Number(ord.duration_days || 1),
+              startDate: ord.start_date,
+              estimatedEndDate: ord.estimated_end_date,
+              districtName: ord.district_name || '',
+              neighborhoodName: ord.neighborhood_name || '',
+              fullAddress: ord.full_address || '',
+              grandTotal: Number(ord.grand_total || 0),
+              orderNote: ord.order_note || null,
+            })
+          } catch (mailErr) {
+            console.error('PayTR sonrası sipariş mail hatası:', mailErr)
+          }
+        }
       }
     } else {
       if (orderIds.length > 0) {
         await supabase
           .from('orders')
-          .update({ payment_status: 'failed' })
+          .update({ payment_status: 'failed', status: 'cancelled' })
           .in('id', orderIds)
+          .eq('status', 'pending_payment')
+
+        await supabase
+          .from('order_deliveries')
+          .update({ status: 'cancelled' })
+          .in('order_id', orderIds)
+          .eq('status', 'pending_payment')
       }
     }
 
