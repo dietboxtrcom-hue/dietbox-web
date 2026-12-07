@@ -1486,7 +1486,7 @@ export default function CheckoutPage() {
                   <div className="flex gap-2">
                     <input
                       type="text"
-                      placeholder="Kupon kodunuz (Örn: BORSA8)"
+                      placeholder="İndirim / kupon kodunuz"
                       value={couponInput}
                       disabled={Boolean(appliedCoupon)}
                       onChange={(e) => setCouponInput(e.target.value.toUpperCase())}
