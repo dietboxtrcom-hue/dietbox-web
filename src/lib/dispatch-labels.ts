@@ -2,10 +2,18 @@
 
 interface EditableLabel {
   uid: string
+  orderId: string
+  districtName: string
+  neighborhoodName: string
+  hasTempAddress: boolean
   name: string
   address: string
   courierNote: string
   phone: string
+  origName: string
+  origAddress: string
+  origCourierNote: string
+  origPhone: string
 }
 
 function escapeHtml(value: unknown): string {
@@ -15,6 +23,30 @@ function escapeHtml(value: unknown): string {
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&#39;')
+}
+
+function isLabelDirty(lbl: EditableLabel): boolean {
+  return (
+    lbl.name.trim() !== lbl.origName ||
+    lbl.address.trim() !== lbl.origAddress ||
+    lbl.courierNote.trim() !== lbl.origCourierNote ||
+    lbl.phone.trim() !== lbl.origPhone
+  )
+}
+
+// Etiket önizlemesinde başa eklenen "İlçe / Mahalle — " ön ekini geri kaydederken temizler
+function extractCleanFullAddress(lbl: EditableLabel): string {
+  const raw = lbl.address.trim()
+  const areaPrefix = [lbl.districtName, lbl.neighborhoodName].filter(Boolean).join(' / ')
+  if (areaPrefix) {
+    const patterns = [`${areaPrefix} — `, `${areaPrefix} —`, `${areaPrefix} - `, `${areaPrefix} -`]
+    for (const p of patterns) {
+      if (raw.startsWith(p)) {
+        return raw.slice(p.length).trim()
+      }
+    }
+  }
+  return raw
 }
 
 function triggerThermalPrint(labels: EditableLabel[], selectedDate: string) {
@@ -181,13 +213,16 @@ export function printDispatchLabels80x80(dispatchList: any[], selectedDate: stri
 
   let labels: EditableLabel[] = dispatchList.map((item, idx) => {
     const order = item.orders || {}
+    const orderId = String(order.id || item.order_id || '')
     const name = String(order.customer_name || '-').trim()
     const phone = String(order.customer_phone || '-').trim()
     const courierNote = String(order.courier_note || '').trim()
+    const districtName = String(order.district_name || '').trim()
+    const neighborhoodName = String(order.neighborhood_name || '').trim()
 
     const tempAddress = order.temp_address_changes?.[selectedDate]
     const defaultAddress = [
-      [order.district_name, order.neighborhood_name].filter(Boolean).join(' / '),
+      [districtName, neighborhoodName].filter(Boolean).join(' / '),
       order.full_address,
     ]
       .filter(Boolean)
@@ -197,14 +232,21 @@ export function printDispatchLabels80x80(dispatchList: any[], selectedDate: stri
 
     return {
       uid: `lbl-${Date.now()}-${idx}`,
+      orderId,
+      districtName,
+      neighborhoodName,
+      hasTempAddress: Boolean(tempAddress),
       name,
       address: finalAddress,
       courierNote,
       phone,
+      origName: name,
+      origAddress: finalAddress,
+      origCourierNote: courierNote,
+      origPhone: phone,
     }
   })
 
-  // Varsa açık eski önizleme modalını temizle
   const existingModal = document.getElementById('dietbox-label-editor-modal')
   if (existingModal) existingModal.remove()
 
@@ -250,6 +292,97 @@ export function printDispatchLabels80x80(dispatchList: any[], selectedDate: stri
   searchInput.style.cssText =
     'background:#ffffff;color:#0f172a;border:none;border-radius:10px;padding:8px 12px;font-size:12px;font-weight:600;width:210px;outline:none;'
 
+  const saveBtn = document.createElement('button')
+  saveBtn.type = 'button'
+  saveBtn.style.cssText =
+    'background:#10b981;color:#ffffff;border:none;border-radius:10px;padding:9px 16px;font-size:12px;font-weight:800;cursor:pointer;transition:opacity 0.2s;'
+
+  const updateSaveButtonState = (saving = false) => {
+    const dirtyCount = new Set(
+      labels.filter((l) => l.orderId && isLabelDirty(l)).map((l) => l.orderId)
+    ).size
+
+    if (saving) {
+      saveBtn.disabled = true
+      saveBtn.textContent = 'Kaydediliyor...'
+      saveBtn.style.opacity = '0.7'
+      return
+    }
+
+    saveBtn.disabled = dirtyCount === 0
+    saveBtn.style.opacity = dirtyCount === 0 ? '0.45' : '1'
+    saveBtn.style.cursor = dirtyCount === 0 ? 'default' : 'pointer'
+    saveBtn.textContent =
+      dirtyCount > 0 ? `Değişiklikleri Kaydet (${dirtyCount})` : 'Değişiklikleri Kaydet'
+  }
+
+  saveBtn.onclick = async () => {
+    const dirtyByOrder = new Map<string, EditableLabel>()
+    labels.forEach((l) => {
+      if (l.orderId && isLabelDirty(l)) {
+        dirtyByOrder.set(l.orderId, l)
+      }
+    })
+
+    if (dirtyByOrder.size === 0) return
+
+    updateSaveButtonState(true)
+    let successCount = 0
+    let failCount = 0
+
+    for (const [orderId, lbl] of dirtyByOrder.entries()) {
+      const payload: Record<string, any> = {
+        orderId,
+        customer_name: lbl.name.trim(),
+        customer_phone: lbl.phone.trim(),
+        courier_note: lbl.courierNote.trim(),
+      }
+
+      if (lbl.hasTempAddress) {
+        payload.temp_address_date = selectedDate
+        payload.temp_address_text = lbl.address.trim()
+      } else {
+        payload.full_address = extractCleanFullAddress(lbl)
+      }
+
+      try {
+        const res = await fetch('/api/admin/operations', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            action: 'update_order_ops',
+            payload,
+          }),
+        })
+
+        if (res.ok) {
+          successCount++
+          labels.forEach((item) => {
+            if (item.orderId === orderId) {
+              item.origName = lbl.name.trim()
+              item.origAddress = lbl.address.trim()
+              item.origCourierNote = lbl.courierNote.trim()
+              item.origPhone = lbl.phone.trim()
+            }
+          })
+        } else {
+          failCount++
+        }
+      } catch {
+        failCount++
+      }
+    }
+
+    renderCards()
+    updateSaveButtonState(false)
+
+    if (failCount === 0) {
+      alert(`${successCount} üyenin adres / kurye notu değişikliği kalıcı olarak kaydedildi!`)
+    } else {
+      alert(`${successCount} kayıt güncellendi, ${failCount} kayıt güncellenemedi.`)
+    }
+  }
+
   const printBtn = document.createElement('button')
   printBtn.type = 'button'
   printBtn.textContent = 'Yazdır (80x80mm)'
@@ -264,13 +397,12 @@ export function printDispatchLabels80x80(dispatchList: any[], selectedDate: stri
     'background:rgba(255,255,255,0.14);color:#ffffff;border:1px solid rgba(255,255,255,0.2);border-radius:10px;padding:9px 14px;font-size:12px;font-weight:700;cursor:pointer;'
   closeBtn.onclick = closeModal
 
-  actionsWrap.append(searchInput, printBtn, closeBtn)
+  actionsWrap.append(searchInput, saveBtn, printBtn, closeBtn)
   topBar.append(titleWrap, actionsWrap)
 
   // Etiket Kartları Alanı
   const bodyArea = document.createElement('div')
-  bodyArea.style.cssText =
-    'flex:1;overflow-y:auto;padding:20px;background:#f1f5f9;'
+  bodyArea.style.cssText = 'flex:1;overflow-y:auto;padding:20px;background:#f1f5f9;'
 
   const grid = document.createElement('div')
   grid.style.cssText =
@@ -279,7 +411,7 @@ export function printDispatchLabels80x80(dispatchList: any[], selectedDate: stri
 
   const renderCards = () => {
     const q = searchInput.value.trim().toLocaleLowerCase('tr-TR')
-    subEl.textContent = `Toplam ${labels.length} etiket yazdırılacak • İstediğiniz etiketi düzenleyip ardından Yazdır butonuna basabilirsiniz.`
+    subEl.textContent = `Toplam ${labels.length} etiket • Düzenlediğiniz alanları "Değişiklikleri Kaydet" ile üye kartına kaydedebilir veya doğrudan yazdırabilirsiniz.`
     grid.innerHTML = ''
 
     labels.forEach((lbl, index) => {
@@ -292,18 +424,32 @@ export function printDispatchLabels80x80(dispatchList: any[], selectedDate: stri
 
       if (!matches) return
 
+      const dirty = isLabelDirty(lbl)
+
       const card = document.createElement('div')
-      card.style.cssText =
-        'background:#ffffff;border:1.5px solid #cbd5e1;border-radius:14px;padding:14px;display:flex;flex-direction:column;gap:8px;box-shadow:0 4px 12px rgba(15,23,42,0.06);'
+      card.style.cssText = `background:#ffffff;border:1.5px solid ${
+        dirty ? '#10b981' : '#cbd5e1'
+      };border-radius:14px;padding:14px;display:flex;flex-direction:column;gap:8px;box-shadow:0 4px 12px rgba(15,23,42,0.06);`
 
       const cardHead = document.createElement('div')
       cardHead.style.cssText =
         'display:flex;align-items:center;justify-content:space-between;gap:8px;'
 
+      const leftBadges = document.createElement('div')
+      leftBadges.style.cssText = 'display:flex;align-items:center;gap:6px;'
+
       const badge = document.createElement('span')
       badge.textContent = `#${index + 1}`
       badge.style.cssText =
         'font-size:11px;font-weight:800;background:#0d1f18;color:#ffffff;padding:2px 8px;border-radius:6px;'
+
+      const editedTag = document.createElement('span')
+      editedTag.textContent = 'Düzenlendi'
+      editedTag.style.cssText = `font-size:10px;font-weight:800;background:#d1fae5;color:#065f46;padding:2px 7px;border-radius:6px;display:${
+        dirty ? 'inline-block' : 'none'
+      };`
+
+      leftBadges.append(badge, editedTag)
 
       const cardBtns = document.createElement('div')
       cardBtns.style.cssText = 'display:flex;gap:6px;'
@@ -329,10 +475,18 @@ export function printDispatchLabels80x80(dispatchList: any[], selectedDate: stri
       delBtn.onclick = () => {
         labels = labels.filter((x) => x.uid !== lbl.uid)
         renderCards()
+        updateSaveButtonState()
       }
 
       cardBtns.append(dupBtn, delBtn)
-      cardHead.append(badge, cardBtns)
+      cardHead.append(leftBadges, cardBtns)
+
+      const syncCardState = () => {
+        const nowDirty = isLabelDirty(lbl)
+        card.style.borderColor = nowDirty ? '#10b981' : '#cbd5e1'
+        editedTag.style.display = nowDirty ? 'inline-block' : 'none'
+        updateSaveButtonState()
+      }
 
       // Ad Soyad
       const nameInput = document.createElement('input')
@@ -343,6 +497,7 @@ export function printDispatchLabels80x80(dispatchList: any[], selectedDate: stri
         'width:100%;border:1px solid #cbd5e1;border-radius:8px;padding:7px 9px;font-size:13px;font-weight:800;text-transform:uppercase;color:#0f172a;'
       nameInput.oninput = (e) => {
         lbl.name = (e.target as HTMLInputElement).value
+        syncCardState()
       }
 
       // Adres
@@ -358,6 +513,7 @@ export function printDispatchLabels80x80(dispatchList: any[], selectedDate: stri
         'width:100%;border:1px solid #cbd5e1;border-radius:8px;padding:7px 9px;font-size:12px;font-weight:600;color:#0f172a;resize:vertical;line-height:1.35;'
       addrArea.oninput = (e) => {
         lbl.address = (e.target as HTMLTextAreaElement).value
+        syncCardState()
       }
 
       // Kurye Notu
@@ -373,6 +529,7 @@ export function printDispatchLabels80x80(dispatchList: any[], selectedDate: stri
         'width:100%;border:1px solid #fcd34d;background:#fffbeb;border-radius:8px;padding:7px 9px;font-size:11.5px;font-weight:700;color:#78350f;resize:vertical;line-height:1.3;'
       noteArea.oninput = (e) => {
         lbl.courierNote = (e.target as HTMLTextAreaElement).value
+        syncCardState()
       }
 
       // Telefon
@@ -391,6 +548,7 @@ export function printDispatchLabels80x80(dispatchList: any[], selectedDate: stri
         'flex:1;border:1px solid #cbd5e1;border-radius:8px;padding:6px 9px;font-size:12px;font-weight:800;color:#0f172a;'
       phoneInput.oninput = (e) => {
         lbl.phone = (e.target as HTMLInputElement).value
+        syncCardState()
       }
 
       phoneWrap.append(phoneTag, phoneInput)
@@ -401,6 +559,7 @@ export function printDispatchLabels80x80(dispatchList: any[], selectedDate: stri
 
   searchInput.oninput = renderCards
   renderCards()
+  updateSaveButtonState()
 
   overlay.append(topBar, bodyArea)
   document.body.appendChild(overlay)
