@@ -75,6 +75,60 @@ function hasFixedDaysInTitle(title: string): boolean {
   return /\b\d+\s*(günlük|gunluk|gün|gun)\b/i.test(String(title || ''))
 }
 
+// Kalorisi sabit olan (diyetisyen kalori girişi gerektirmeyen) paketler
+function isFixedCaloriePackage(order: any): boolean {
+  const t = String(order?.package_title || '').toLocaleLowerCase('tr-TR')
+  if (!t) return false
+
+  const fixedKeywords = [
+    'ofis',
+    'office',
+    'aralıklı oruç',
+    'aralikli oruc',
+    'intermittent',
+    'fasting',
+    'ketojenik',
+    'keto',
+    'sporcu',
+    'detoks',
+    'detox',
+    'hafifleme',
+    'juice',
+    'kavanoz',
+    'tatlı',
+    'tatli',
+    'shot',
+    'salata',
+    'tek öğün',
+    'tek ogun',
+    'kahvaltı',
+    'kahvalti',
+    'çorba',
+    'corba',
+    'ramazan',
+  ]
+
+  if (fixedKeywords.some((k) => t.includes(k))) return true
+
+  // 21 Günlük & Glutensiz 21
+  if (/(^|\s|\()21(\s|günlük|gunluk|$|\))/.test(t)) return true
+
+  // 3, 5, 7 günlük katı / sıvı / bahar / yaz programları
+  if (
+    /\b(3|5|7)\s*(günlük|gunluk)\b/.test(t) &&
+    (t.includes('katı') ||
+      t.includes('kati') ||
+      t.includes('sıvı') ||
+      t.includes('sivi') ||
+      t.includes('bahar') ||
+      t.includes('yaz'))
+  ) {
+    return true
+  }
+
+  return false
+}
+
 function isSpecialTabOrder(o: any): boolean {
   if (o.status !== 'active') return false
   if (String(o.order_number || '').startsWith('WP-BAK-')) return false
@@ -138,13 +192,19 @@ export default function MemberTrackingBoard({
         ? differenceInCalendarDays(parseISO(o.estimated_end_date), parseISO(todayStr))
         : 999
 
+      const dietitianSummary = extractDietitianAndCalorieNote(o)
+      const isFixedCalorie = isFixedCaloriePackage(o)
+      const needsCalorie = !isFixedCalorie && dietitianSummary === '-'
+
       return {
         ...o,
         shortPackage: getShortPackageName(o.package_title || ''),
         previousShortPackage: o.previous_package_title
           ? getShortPackageName(o.previous_package_title)
           : '',
-        dietitianSummary: extractDietitianAndCalorieNote(o),
+        dietitianSummary,
+        isFixedCalorie,
+        needsCalorie,
         remainingDays,
         frozenCount: frozenDeliveries.length,
         daysUntilEnd,
@@ -196,7 +256,7 @@ export default function MemberTrackingBoard({
       } else if (scheduleFilter === 'expiring_tomorrow') {
         list = list.filter((o) => o.daysUntilEnd === 1)
       } else if (scheduleFilter === 'missing_calorie') {
-        list = list.filter((o) => o.dietitianSummary === '-')
+        list = list.filter((o) => o.needsCalorie)
       } else {
         list = list.filter((o) => o.delivery_schedule_type === scheduleFilter)
       }
@@ -546,10 +606,12 @@ export default function MemberTrackingBoard({
                       <span className="block font-semibold text-emerald-800">
                         {o.dietitianSummary}
                       </span>
-                    ) : (
+                    ) : o.needsCalorie ? (
                       <span className="inline-block bg-amber-100 text-amber-900 border border-amber-300 px-2 py-0.5 rounded font-bold text-[10px]">
                         Kalori Girilmedi
                       </span>
+                    ) : (
+                      <span className="text-[11px] text-slate-400">Sabit Kalori</span>
                     )}
                     {o.order_note && (
                       <span className="block bg-red-50 text-red-700 border border-red-200 px-2 py-1 rounded-lg font-bold text-[11px]">
