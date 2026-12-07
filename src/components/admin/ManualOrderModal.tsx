@@ -147,6 +147,31 @@ export default function ManualOrderModal({
     setGrandTotal(String(tier.total_price))
   }
 
+  // Gün sayısı elle değiştirildiğinde ilgili periyodu bul veya günlük fiyattan hesapla
+  const handleDurationChange = (nextDays: number) => {
+    const safeDays = Math.max(1, Number(nextDays) || 1)
+    setDurationDays(safeDays)
+    if (isCustomMenu || !selectedPkg) return
+
+    const exactTier = selectedPkgInfo.tiers.find((t) => t.days === safeDays)
+    if (exactTier) {
+      setGrandTotal(String(exactTier.total_price))
+      return
+    }
+
+    const dailyUnit =
+      Number(selectedPkg.daily_base_price || 0) ||
+      (selectedPkgInfo.tiers[0]
+        ? Math.round(
+            selectedPkgInfo.tiers[0].total_price / Math.max(1, selectedPkgInfo.tiers[0].days)
+          )
+        : 0)
+
+    if (dailyUnit > 0) {
+      setGrandTotal(String(dailyUnit * safeDays))
+    }
+  }
+
   const handlePhoneBlur = () => {
     const clean = customerPhone.replace(/\D/g, '').slice(-10)
     if (clean.length < 7) return
@@ -164,16 +189,29 @@ export default function ManualOrderModal({
       if (found.weight) setWeightKg(String(found.weight))
       if (found.notes) setOrderNote(found.notes)
 
-      const dMatch = districts.find(
-        (d) => d.name.toLowerCase() === String(found.district || '').toLowerCase()
-      )
+      const normTR = (v: any) =>
+        String(v || '')
+          .replace(/İ/g, 'i')
+          .replace(/I/g, 'i')
+          .replace(/ı/g, 'i')
+          .toLocaleLowerCase('tr-TR')
+          .replace(/\u0307/g, '')
+          .replace(/\bmahallesi\b|\bmah\.?\b/g, '')
+          .trim()
+
+      const dMatch = districts.find((d) => normTR(d.name) === normTR(found.district))
       if (dMatch) {
         setDistrictId(dMatch.id)
-        const nMatch = neighborhoods.find(
-          (n) =>
-            n.district_id === dMatch.id &&
-            n.name.toLowerCase() === String(found.neighborhood || '').toLowerCase()
-        )
+        const targetN = normTR(found.neighborhood)
+        const nMatch = targetN
+          ? neighborhoods.find(
+              (n) =>
+                n.district_id === dMatch.id &&
+                (normTR(n.name) === targetN ||
+                  normTR(n.name).includes(targetN) ||
+                  targetN.includes(normTR(n.name)))
+            )
+          : null
         if (nMatch) setNeighborhoodId(nMatch.id)
       }
       setMatchedBadge(true)
@@ -211,10 +249,10 @@ export default function ManualOrderModal({
             courierNote,
             packageId: isCustomMenu ? null : selectedPkg?.id || null,
             packageTitle: isCustomMenu
-              ? `Özel Menü (${durationDays} Günlük)`
+              ? 'Özel Menü'
               : selectedPkg
-              ? `${selectedPkg.title} (${durationDays} Günlük)`
-              : `Özel Menü (${durationDays} Günlük)`,
+              ? selectedPkg.title
+              : 'Özel Menü',
             durationDays,
             deliveryScheduleType,
             excludedWeekdays,
@@ -453,7 +491,7 @@ export default function ManualOrderModal({
                 max={90}
                 required
                 value={durationDays}
-                onChange={(e) => setDurationDays(Number(e.target.value))}
+                onChange={(e) => handleDurationChange(Number(e.target.value))}
                 className="w-full border border-emerald-400 bg-white rounded-xl px-3 py-2 text-xs font-extrabold text-emerald-900"
               />
             </div>
