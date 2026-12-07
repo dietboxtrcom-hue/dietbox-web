@@ -104,7 +104,7 @@ export function getShortPackageName(rawTitle: string): string {
   return `${words[0]} ${words[1]}`
 }
 
-// Kübra Hanım'ın 15'li üretim sıralaması
+// Kübra Hanım'ın üretim sıralaması (Vejetaryen en üstte, Fit Kavanoz / yeni eklenenler en altta)
 function getProductionGroupRank(shortPkg: string, rawTitle: string): number {
   const s = `${shortPkg} ${rawTitle}`.toLocaleLowerCase('tr-TR')
   const isGF = s.includes('glutensiz')
@@ -114,6 +114,10 @@ function getProductionGroupRank(shortPkg: string, rawTitle: string): number {
   const isOfis = s.includes('ofis') || s.includes('office')
   const isFasting = s.includes('aralıklı') || s.includes('aralikli') || s.includes('fasting') || s.includes('intermittent')
 
+  // 0: Vejetaryen / Vegan Paket (En Üstte — Ofis Vejetaryen hariç)
+  if (!isOfis && (s.includes('vejetaryen') || s.includes('vegetarian') || s.includes('vegan'))) {
+    return 0
+  }
   // 1-3: Glutensiz (Normal -> Süt Ürünsüz -> Laktozsuz)
   if (isGF && !is21 && !isOfis && !isFasting && !s.includes('zayıflama') && !s.includes('hamile') && !s.includes('sporcu') && !s.includes('keto')) {
     if (isDF) return 2
@@ -142,8 +146,10 @@ function getProductionGroupRank(shortPkg: string, rawTitle: string): number {
   if (s.includes('bahar') || s.includes('yaz detoks') || s.includes('hafifleme')) return 13
   // 14: Sıvı detoks / Juice / Çorba Detoks
   if (s.includes('sıvı detoks') || s.includes('sivi detoks') || s.includes('juice') || s.includes('çorba detoks') || s.includes('corba detoks')) return 14
-  // 15: Yeni eklenen diğer paketler (Protein+, Vejetaryen, Salata, Kahvaltı, Shot, Kavanoz Tatlı vb.)
-  return 15
+  // 15: Protein+
+  if (s.includes('protein+')) return 15
+  // 16: Fit Kavanoz, Tatlı, Shot, Salata, Kahvaltı vb. yeni eklenen diğer paketler (En Altta)
+  return 16
 }
 
 function extractCalorieNumber(order: any): number {
@@ -320,21 +326,22 @@ export function extractCustomizationNote(order: any, deliveryNote?: string | nul
     parts.push(bracketMatch[1].trim())
   }
 
-  // Ofis paketi öğün detayı hem yeni (DB-) hem eski (WC-/WP-) siparişlerde görünsün
+  // Ofis paketi öğün detayı (gerçekten belirtilmişse yaz, yoksa uydurma)
   const isOfis = rawTitle.toLocaleLowerCase('tr-TR').includes('ofis')
   if (isOfis && parts.length === 0) {
-    if (lowerAll.includes('1 ana + 2 ara') && lowerAll.includes('vejetaryen')) {
-      parts.push('1 Ana + 2 Ara (Vejetaryen)')
-    } else if (lowerAll.includes('1 ana + 1 ara') && lowerAll.includes('vejetaryen')) {
-      parts.push('1 Ana + 1 Ara (Vejetaryen)')
-    } else if (lowerAll.includes('1 ana + 2 ara')) {
-      parts.push('1 Ana + 2 Ara')
-    } else if (lowerAll.includes('1 ana + 1 ara')) {
-      parts.push('1 Ana + 1 Ara')
-    } else if (lowerAll.includes('vejetaryen')) {
+    const isVeg = lowerAll.includes('vejetaryen')
+    const has2Ara = /1\s*ana\s*\+?\s*2\s*ara|2\s*ara\s*öğün|2\s*ara\s*ogun/i.test(lowerAll)
+    const has1Ara = /1\s*ana\s*\+?\s*1\s*ara|1\s*ara\s*öğün|1\s*ara\s*ogun|öğle\s*\+\s*ara|ogle\s*\+\s*ara/i.test(lowerAll)
+    const isSingleMeal = /tek\s*(ana\s*)?öğün|tek\s*(ana\s*)?ogun|sadece\s*öğle|sadece\s*ogle/i.test(lowerAll)
+
+    if (has2Ara) {
+      parts.push(isVeg ? '1 Ana + 2 Ara (Vejetaryen)' : '1 Ana + 2 Ara')
+    } else if (has1Ara) {
+      parts.push(isVeg ? '1 Ana + 1 Ara (Vejetaryen)' : '1 Ana + 1 Ara')
+    } else if (isSingleMeal) {
+      parts.push(isVeg ? 'Tek Ana Öğün (Vejetaryen)' : 'Tek Ana Öğün')
+    } else if (isVeg) {
       parts.push('Vejetaryen Ofis')
-    } else {
-      parts.push('Tek Ana Öğün')
     }
   }
 
@@ -368,13 +375,25 @@ export function extractDietitianAndCalorieNote(order: any): string {
 
   const dashSplit = rawTitle.split(' - ')
   if (dashSplit.length > 1) {
-    const calPart = dashSplit[1].replace(/\[.*?\]/g, '').trim()
-    if (
-      calPart &&
-      !/glutensiz|laktozsuz|süt ürünsüz/i.test(calPart) &&
-      !parts.includes(calPart)
-    ) {
-      parts.push(calPart)
+    for (const seg of dashSplit.slice(1)) {
+      const calPart = seg.replace(/\[.*?\]/g, '').trim()
+      if (
+        calPart &&
+        !/^(glutensiz|laktozsuz|süt ürünsüz|sut urunsuz)$/i.test(calPart) &&
+        !parts.includes(calPart)
+      ) {
+        parts.push(calPart)
+      }
+    }
+  }
+
+  // Başlıkta ' - ' olmadan (örn. parantez içinde "1200 kcal" / "1500 kalori") yazıyorsa yakala
+  if (parts.length === 0) {
+    const calMatch = rawTitle.match(
+      /\b(1000|1100|1200|1300|1400|1500|1600|1700|1800|2000|2200|2500|3000)\s*(kcal|kalori)?\b/i
+    )
+    if (calMatch) {
+      parts.push(`${calMatch[1]} Kalori`)
     }
   }
 
