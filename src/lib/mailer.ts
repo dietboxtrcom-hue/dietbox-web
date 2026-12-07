@@ -319,3 +319,71 @@ export async function sendPasswordResetEmail(info: {
     html
   )
 }
+
+// 5. HAFTALIK MENÜ E-POSTASI (Üyeye Özel Paket Menüsü)
+export async function sendWeeklyMenuEmail(info: {
+  email: string
+  customerName: string
+  programLabel: string
+  weekRangeLabel: string
+  columns: string[]
+  rows: { day: string; meals: string[] }[]
+}) {
+  const esc = (s: string) =>
+    String(s || '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/\n/g, '<br/>')
+
+  const headCells = [
+    '<th style="padding:10px 8px;background:#0d1f18;color:#ffffff;font-size:11px;text-align:left;border:1px solid #1e3a2f;">Gün</th>',
+    ...info.columns.map(
+      (c) =>
+        `<th style="padding:10px 8px;background:#51a885;color:#ffffff;font-size:11px;text-align:left;border:1px solid #3f8d6d;">${esc(c)}</th>`
+    ),
+  ].join('')
+
+  const bodyRows = info.rows
+    .map((r, idx) => {
+      const bg = idx % 2 === 0 ? '#ffffff' : '#f8fcfa'
+      const cells = [
+        `<td style="padding:9px 8px;background:${bg};font-weight:700;color:#0d1f18;font-size:11px;vertical-align:top;border:1px solid #e2efe8;white-space:nowrap;">${esc(r.day)}</td>`,
+        ...r.meals.map(
+          (m) =>
+            `<td style="padding:9px 8px;background:${bg};color:#334155;font-size:11px;line-height:1.45;vertical-align:top;border:1px solid #e2efe8;">${
+              m ? esc(m) : '-'
+            }</td>`
+        ),
+      ].join('')
+      return `<tr>${cells}</tr>`
+    })
+    .join('')
+
+  const bodyHtml = `
+    <p>Merhaba <strong>${esc(info.customerName)}</strong>,</p>
+    <p><strong>${esc(info.weekRangeLabel)}</strong> haftasına ait <strong>${esc(
+    info.programLabel
+  )}</strong> menünüz hazırlanmıştır. Afiyet olsun!</p>
+    <div style="overflow-x:auto;margin:18px 0;">
+      <table style="width:100%;border-collapse:collapse;border-radius:10px;overflow:hidden;">
+        <thead><tr>${headCells}</tr></thead>
+        <tbody>${bodyRows}</tbody>
+      </table>
+    </div>
+    <p style="font-size:12px;color:#64748b;">
+      Haftalık menünüzü dilediğiniz zaman sitemizdeki <strong>Hesabım</strong> panelinden de görüntüleyebilirsiniz.
+    </p>
+  `
+
+  const html = await wrapEmailLayout(
+    `Haftalık Menünüz Hazır (${info.weekRangeLabel})`,
+    bodyHtml
+  )
+
+  return sendSafeMail(
+    info.email,
+    `DietBox Haftalık Menünüz: ${info.programLabel} (${info.weekRangeLabel})`,
+    html
+  )
+}

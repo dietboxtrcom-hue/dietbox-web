@@ -20,6 +20,7 @@ import OrderDetailModal from '@/components/admin/OrderDetailModal'
 import PopupManager from '@/components/admin/PopupManager'
 import AddonsManager from '@/components/admin/AddonsManager'
 import CouponsManager from '@/components/admin/CouponsManager'
+import WeeklyMenusManager from '@/components/admin/WeeklyMenusManager'
 import NewsletterSubscribers from '@/components/admin/NewsletterSubscribers'
 import {
   LayoutDashboard,
@@ -77,6 +78,7 @@ type AdminSection =
   | 'products'
   | 'addons'
   | 'coupons'
+  | 'weekly_menus'
   | 'sliders'
   | 'popups'
   | 'suppliers'
@@ -874,6 +876,7 @@ export default function AdminDashboardPage() {
     { id: 'products', label: 'Ürünler & Paket Fiyatları', icon: Package, badge: packages.length },
     { id: 'addons', label: 'Ek Ürünler (Add-ons)', icon: PlusCircle },
     { id: 'coupons', label: 'Kupon Kodları', icon: Tag },
+    { id: 'weekly_menus', label: 'Haftalık Menüler (Word)', icon: FileText },
     { id: 'customers', label: 'Müşteriler & Mesajlar', icon: Users, badge: stats.customers.length },
     { id: 'logs', label: 'Aktivite & Gezinme Logları', icon: Activity, badge: activityLogs.length },
     { id: 'sliders', label: 'Anasayfa Slider (Resim/Video)', icon: Images, badge: sliders.length },
@@ -1477,6 +1480,7 @@ export default function AdminDashboardPage() {
           {/* 3.5 EK ÜRÜNLER */}
           {activeSection === 'addons' && <AddonsManager />}
           {activeSection === 'coupons' && <CouponsManager packages={packages} />}
+          {activeSection === 'weekly_menus' && <WeeklyMenusManager />}
 
           {/* 4. ANASAYFA SLIDER YÖNETİCİSİ */}
           {activeSection === 'sliders' && (

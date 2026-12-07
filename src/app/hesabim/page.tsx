@@ -203,6 +203,34 @@ export default function CustomerAccountPage() {
   const [addrCourierNote, setAddrCourierNote] = useState<string>('')
   const [savingAddress, setSavingAddress] = useState(false)
 
+  const [weeklyMenusByOrder, setWeeklyMenusByOrder] = useState<Record<string, any[]>>({})
+  const [menuModalData, setMenuModalData] = useState<{
+    orderNumber: string
+    packageTitle: string
+    menus: any[]
+    activeIdx: number
+  } | null>(null)
+
+  useEffect(() => {
+    const orderIds = orders.map((o) => o.id).filter(Boolean)
+    if (orderIds.length === 0) {
+      setWeeklyMenusByOrder({})
+      return
+    }
+    fetch('/api/account/weekly-menu', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ orderIds }),
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (data?.menusByOrderId) {
+          setWeeklyMenusByOrder(data.menusByOrderId)
+        }
+      })
+      .catch(() => {})
+  }, [orders])
+
   const fetchOrdersFromApi = async (params: {
     userId?: string
     email?: string
@@ -1335,6 +1363,24 @@ export default function CustomerAccountPage() {
                           {formatDateTR(order.estimated_end_date)}
                         </strong>
                       </span>
+
+                      {(weeklyMenusByOrder[order.id]?.length || 0) > 0 && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setMenuModalData({
+                              orderNumber: order.order_number,
+                              packageTitle: order.package_title,
+                              menus: weeklyMenusByOrder[order.id],
+                              activeIdx: 0,
+                            })
+                          }
+                          className="ml-auto bg-[#0d1f18] hover:bg-[#51a885] text-white text-xs font-extrabold px-3.5 py-2 rounded-xl inline-flex items-center gap-1.5 cursor-pointer transition"
+                        >
+                          <FileText className="w-3.5 h-3.5 text-[#eab130]" />
+                          Haftalık Menüyü Gör
+                        </button>
+                      )}
                     </div>
 
                     <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-6 gap-2.5">
@@ -1659,6 +1705,89 @@ export default function CustomerAccountPage() {
               </button>
             </div>
           </form>
+        </div>
+      )}
+
+      {/* HAFTALIK MENÜ GÖRÜNTÜLEME MODALI */}
+      {menuModalData && (
+        <div className="fixed inset-0 bg-slate-950/75 z-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl max-w-5xl w-full max-h-[90vh] flex flex-col overflow-hidden shadow-2xl">
+            <div className="bg-[#0d1f18] text-white p-5 flex items-start justify-between gap-4">
+              <div>
+                <span className="text-[10px] font-extrabold uppercase tracking-widest text-[#eab130]">
+                  {menuModalData.orderNumber} • Haftalık Menü
+                </span>
+                <h3 className="text-base sm:text-lg font-black mt-0.5">
+                  {menuModalData.menus[menuModalData.activeIdx]?.programLabel}
+                </h3>
+                <p className="text-xs text-white/75">
+                  {menuModalData.menus[menuModalData.activeIdx]?.weekRangeLabel}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setMenuModalData(null)}
+                className="p-1.5 rounded-full hover:bg-white/10 cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {menuModalData.menus.length > 1 && (
+              <div className="px-5 pt-4 flex flex-wrap gap-2 bg-slate-50 border-b border-slate-200 pb-3">
+                {menuModalData.menus.map((m, idx) => (
+                  <button
+                    key={m.id}
+                    type="button"
+                    onClick={() => setMenuModalData({ ...menuModalData, activeIdx: idx })}
+                    className={`px-3.5 py-1.5 rounded-xl text-xs font-bold cursor-pointer transition ${
+                      menuModalData.activeIdx === idx
+                        ? 'bg-[#51a885] text-white'
+                        : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-100'
+                    }`}
+                  >
+                    {m.weekRangeLabel}
+                  </button>
+                ))}
+              </div>
+            )}
+
+            <div className="p-5 overflow-auto flex-1">
+              <table className="w-full text-left border-collapse text-xs">
+                <thead>
+                  <tr className="bg-[#51a885] text-white">
+                    <th className="p-3 font-extrabold rounded-tl-xl">Gün</th>
+                    {(menuModalData.menus[menuModalData.activeIdx]?.columns || []).map(
+                      (col: string, cIdx: number) => (
+                        <th key={cIdx} className="p-3 font-extrabold">
+                          {col}
+                        </th>
+                      )
+                    )}
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-200">
+                  {(menuModalData.menus[menuModalData.activeIdx]?.rows || []).map(
+                    (row: any, rIdx: number) => (
+                      <tr key={rIdx} className={rIdx % 2 === 0 ? 'bg-white' : 'bg-slate-50/70'}>
+                        <td className="p-3 font-extrabold text-slate-900 align-top whitespace-nowrap">
+                          {row.day}
+                        </td>
+                        {(row.meals || []).map((meal: string, mIdx: number) => (
+                          <td
+                            key={mIdx}
+                            className="p-3 text-slate-700 align-top whitespace-pre-line leading-relaxed"
+                          >
+                            {meal || '-'}
+                          </td>
+                        ))}
+                      </tr>
+                    )
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
         </div>
       )}
 
