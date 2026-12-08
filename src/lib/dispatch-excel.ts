@@ -403,16 +403,42 @@ export function extractDietitianAndCalorieNote(order: any): string {
 function isRecentlyChanged(
   order: any,
   field: 'package' | 'calorie' | 'address',
-  targetDateStr: string
+  targetDateStr: string,
+  allDeliveries: any[] = []
 ): boolean {
   const changedAt = order?.changed_fields?.[field]
   if (!changedAt || !targetDateStr) return false
   try {
-    const diff = differenceInCalendarDays(
-      parseISO(targetDateStr),
-      parseISO(String(changedAt).slice(0, 10))
-    )
-    return diff >= 0 && diff <= 2
+    const changedDateStr = String(changedAt).slice(0, 10)
+    const orderId = String(order?.id || '')
+
+    // 1) Tüm sevkiyatlar varsa: değişiklikten sonraki İLK aktif sevkiyat gününü bul (1 seferlik)
+    if (orderId && Array.isArray(allDeliveries) && allDeliveries.length > 0) {
+      const nextDeliveries = allDeliveries
+        .filter((d) => {
+          const dOrderId = String(d?.order_id || d?.orders?.id || '')
+          const dDate = String(d?.delivery_date || '').slice(0, 10)
+          const status = String(d?.status || '').toLowerCase()
+          return (
+            dOrderId === orderId &&
+            dDate > changedDateStr &&
+            status !== 'frozen' &&
+            status !== 'cancelled'
+          )
+        })
+        .map((d) => String(d.delivery_date).slice(0, 10))
+        .sort()
+
+      if (nextDeliveries.length > 0) {
+        return targetDateStr === nextDeliveries[0]
+      }
+    }
+
+    // 2) Fallback (allDeliveries boş gelirse): sadece ertesi gün (Cumartesi değişikliğinde Pazartesi)
+    const changedDate = parseISO(changedDateStr)
+    const diff = differenceInCalendarDays(parseISO(targetDateStr), changedDate)
+    const isSaturdayChange = changedDate.getDay() === 6
+    return isSaturdayChange ? diff === 2 : diff === 1
   } catch {
     return false
   }
@@ -437,7 +463,7 @@ interface StoredSnapshot {
 export async function exportStyledDispatchExcel(
   dailyDispatchList: any[],
   selectedDate: string,
-  _allDeliveries: any[] = []
+  allDeliveries: any[] = []
 ) {
   if (!dailyDispatchList || dailyDispatchList.length === 0) {
     alert('Seçilen tarihte sevkiyat bulunmuyor.')
@@ -615,8 +641,8 @@ export async function exportStyledDispatchExcel(
     const customInfo = extractCustomizationNote(order, deliveryNote)
     const allergenNote = cleanAllergenNoteForKitchen(order.order_note)
 
-    const pkgChanged = isRecentlyChanged(order, 'package', selectedDate)
-    const calChanged = isRecentlyChanged(order, 'calorie', selectedDate)
+    const pkgChanged = isRecentlyChanged(order, 'package', selectedDate, allDeliveries)
+    const calChanged = isRecentlyChanged(order, 'calorie', selectedDate, allDeliveries)
     const isMenuOverride = deliveryNote.toLocaleUpperCase('tr-TR').includes('PAZAR MENÜSÜ')
 
     const prevRow = prevMap.get(orderId)

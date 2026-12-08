@@ -195,7 +195,11 @@ export default function OrderDetailModal({
               onChange={(e) => setStatus(e.target.value)}
               className="w-full border border-slate-300 bg-white rounded-xl px-3 py-2 text-xs font-bold"
             >
-              <option value="pending_payment">Havale Onayı Bekliyor</option>
+              <option value="pending_payment">
+                {order.payment_method === 'paytr'
+                  ? 'Ödeme Tamamlanamadı (PayTR)'
+                  : 'Havale Onayı Bekliyor'}
+              </option>
               <option value="active">Aktif / Onaylandı</option>
               <option value="preparing">Hazırlanıyor</option>
               <option value="completed">Tamamlandı</option>
@@ -213,6 +217,7 @@ export default function OrderDetailModal({
             >
               <option value="paid">Ödendi</option>
               <option value="pending">Ödeme Bekliyor</option>
+              <option value="failed">Ödeme Tamamlanamadı</option>
               <option value="refunded">İade Edildi</option>
             </select>
           </div>

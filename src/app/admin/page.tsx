@@ -1183,9 +1183,15 @@ export default function AdminDashboardPage() {
                             {o.order_number} — {o.customer_name} ({o.customer_phone})
                           </span>
                           {o.status === 'pending_payment' && (
-                            <span className="ml-2 bg-amber-100 text-amber-900 border border-amber-300 text-[10px] font-extrabold px-2 py-0.5 rounded-full">
+                            <span
+                              className={`ml-2 text-[10px] font-extrabold px-2 py-0.5 rounded-full border ${
+                                o.payment_method === 'paytr'
+                                  ? 'bg-red-100 text-red-800 border-red-300'
+                                  : 'bg-amber-100 text-amber-900 border-amber-300'
+                              }`}
+                            >
                               {o.payment_method === 'paytr'
-                                ? 'Kart Ödemesi Bekliyor (PayTR)'
+                                ? 'Ödeme Tamamlanamadı (PayTR)'
                                 : 'Havale Onayı Bekliyor'}
                             </span>
                           )}
@@ -1709,6 +1715,11 @@ export default function AdminDashboardPage() {
                   const orderDeliveries = deliveries.filter((d) => d.order_id === order.id)
                   const isExpanded = expandedOrderId === order.id
                   const isPendingPayment = order.status === 'pending_payment'
+                  const isPaytrFailed =
+                    order.payment_method === 'paytr' &&
+                    (order.status === 'pending_payment' ||
+                      order.payment_status === 'failed' ||
+                      (order.status === 'cancelled' && order.payment_status !== 'paid'))
 
                   return (
                     <div
@@ -1716,6 +1727,8 @@ export default function AdminDashboardPage() {
                       className={`border rounded-2xl p-4 space-y-3 ${
                         order.is_archived
                           ? 'border-slate-300 bg-slate-50/70'
+                          : isPaytrFailed
+                          ? 'border-red-200 bg-red-50/30'
                           : isPendingPayment
                           ? 'border-amber-300 bg-amber-50/30'
                           : 'border-slate-200 bg-white'
@@ -1729,13 +1742,19 @@ export default function AdminDashboardPage() {
                             </span>
                             <span className="font-bold text-slate-900">{order.customer_name}</span>
                             <span className="text-xs text-slate-500">({order.customer_phone})</span>
-                            {isPendingPayment && (
-                              <span className="bg-amber-100 text-amber-900 border border-amber-300 text-[10px] font-extrabold px-2.5 py-0.5 rounded-full">
-                                {order.payment_method === 'paytr'
-                                  ? 'Kart Ödemesi Bekliyor (PayTR)'
-                                  : 'Havale Onayı Bekliyor'}
+                            {isPaytrFailed ? (
+                              <span className="bg-red-100 text-red-800 border border-red-300 text-[10px] font-extrabold px-2.5 py-0.5 rounded-full">
+                                Ödeme Tamamlanamadı (PayTR)
                               </span>
-                            )}
+                            ) : isPendingPayment ? (
+                              <span className="bg-amber-100 text-amber-900 border border-amber-300 text-[10px] font-extrabold px-2.5 py-0.5 rounded-full">
+                                Havale Onayı Bekliyor
+                              </span>
+                            ) : order.status === 'cancelled' ? (
+                              <span className="bg-red-50 text-red-700 border border-red-200 text-[10px] font-extrabold px-2 py-0.5 rounded-full">
+                                İptal Edildi
+                              </span>
+                            ) : null}
                             {order.status === 'active' && (
                               <span className="bg-emerald-100 text-emerald-800 text-[10px] font-extrabold px-2 py-0.5 rounded-full">
                                 Aktif
