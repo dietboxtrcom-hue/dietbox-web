@@ -1,7 +1,7 @@
 // src/app/odeme/page.tsx
 'use client'
 
-import { useEffect, useState, useMemo } from 'react'
+import { useEffect, useState, useMemo, useRef } from 'react'
 import Link from 'next/link'
 import { addDays, format, isSaturday, isSunday, parseISO, subDays } from 'date-fns'
 import { tr } from 'date-fns/locale'
@@ -40,6 +40,12 @@ import {
   X,
 } from 'lucide-react'
 import PineappleIcon from '@/components/PineappleIcon'
+import {
+  trackBeginCheckout,
+  trackAddPaymentInfo,
+  trackPurchase,
+  TrackingItem,
+} from '@/lib/tracking'
 
 function getPlanAwareEarliestDate(
   minPrepDays: number,
@@ -158,6 +164,73 @@ export default function CheckoutPage() {
   } | null>(null)
   const [couponError, setCouponError] = useState('')
   const [couponLoading, setCouponLoading] = useState(false)
+
+  // PayTR dönüş ve takip referansları
+  const [paytrFailOrder, setPaytrFailOrder] = useState<string | null>(null)
+  const beginCheckoutTrackedRef = useRef(false)
+
+  const toTrackingItems = (items: CartItem[]): TrackingItem[] =>
+    items.map((it) => ({
+      item_id: String(it.packageId),
+      item_name: it.packageTitle,
+      item_brand: 'DietBox',
+      item_variant: `${it.durationDays} Günlük`,
+      price: Number(it.priceBreakdown?.unitTotal || it.priceBreakdown?.grandTotal || 0),
+      quantity: Math.max(1, Number(it.quantity || 1)),
+    }))
+
+  // PayTR 3D ödeme dönüşünü yakala (?paytr=ok&order=... veya ?paytr=fail&order=...)
+  useEffect(() => {
+    if (typeof window === 'undefined') return
+    const params = new URLSearchParams(window.location.search)
+    const paytrStatus = params.get('paytr')
+    const orderNo = params.get('order')
+    if (!paytrStatus || !orderNo) return
+
+    if (paytrStatus === 'ok') {
+      const storageKey = `dietbox_pending_paytr_${orderNo}`
+      try {
+        const raw = window.sessionStorage.getItem(storageKey)
+        if (raw) {
+          const pending = JSON.parse(raw)
+          trackPurchase({
+            transactionId: orderNo,
+            items: pending.items || [],
+            value: Number(pending.value || 0),
+            shipping: Number(pending.shipping || 0),
+            coupon: pending.coupon || undefined,
+            userData: pending.userData,
+          })
+          if (pending.firstName) setFirstName(pending.firstName)
+          if (pending.startDate) setStartDate(pending.startDate)
+          if (Array.isArray(pending.completedOrders) && pending.completedOrders.length > 0) {
+            setCompletedOrders(pending.completedOrders)
+          } else {
+            setCompletedOrders([
+              {
+                orderNumber: orderNo,
+                packageTitle: 'DietBox Diyet Paketi',
+                estimatedEndDate: '',
+                totalDeliveryDays: 0,
+              },
+            ])
+          }
+          window.sessionStorage.removeItem(storageKey)
+        } else {
+          setCompletedOrders([
+            {
+              orderNumber: orderNo,
+              packageTitle: 'DietBox Diyet Paketi',
+              estimatedEndDate: '',
+              totalDeliveryDays: 0,
+            },
+          ])
+        }
+      } catch {}
+    } else if (paytrStatus === 'fail') {
+      setPaytrFailOrder(orderNo)
+    }
+  }, [])
 
   useEffect(() => {
     setMounted(true)
@@ -279,6 +352,13 @@ export default function CheckoutPage() {
     0,
     Math.round((totals.grandTotal - discountTotal) * 100) / 100
   )
+
+  // Ödeme sayfası açıldığında begin_checkout / InitiateCheckout gönder
+  useEffect(() => {
+    if (!cartLoaded || cartItems.length === 0 || beginCheckoutTrackedRef.current) return
+    beginCheckoutTrackedRef.current = true
+    trackBeginCheckout(toTrackingItems(cartItems), finalGrandTotal)
+  }, [cartLoaded, cartItems, finalGrandTotal])
 
   const handleApplyCoupon = async () => {
     if (!couponInput.trim() || cartItems.length === 0) return
@@ -455,6 +535,13 @@ export default function CheckoutPage() {
       alert('Üyelik oluşturmak için en az 6 karakterli bir şifre belirleyin.')
       return
     }
+
+    const checkoutTrackingItems = toTrackingItems(cartItems)
+    trackAddPaymentInfo(
+      checkoutTrackingItems,
+      finalGrandTotal,
+      paymentMethod === 'eft' ? 'havale' : 'kredi_karti'
+    )
 
     setSubmitting(true)
     setSubmittingMessage('Sipariş bilgileriniz hazırlanıyor...')
@@ -649,6 +736,16 @@ export default function CheckoutPage() {
         }
       }
 
+      const purchaseUserData = {
+        email,
+        phone,
+        first_name: firstName,
+        last_name: lastName,
+        city: primaryItem?.cityName || 'İstanbul',
+        country: 'tr',
+        external_id: activeUserId || undefined,
+      }
+
       if (paymentMethod === 'paytr') {
         setSubmittingMessage('PayTR güvenli 3D ödeme ekranına bağlanılıyor...')
         const combinedTitle = cartItems.map((i) => i.packageTitle).join(' + ')
@@ -658,7 +755,7 @@ export default function CheckoutPage() {
           body: JSON.stringify({
             orderNumber: createdResults[0].orderNumber,
             email,
-            grandTotal: totals.grandTotal,
+            grandTotal: finalGrandTotal,
             customerName: fullName,
             fullAddress,
             phone,
@@ -672,11 +769,39 @@ export default function CheckoutPage() {
           setSubmitting(false)
           return
         }
+
+        // PayTR 3D dönüşünde purchase olayını ve onay ekranını gösterebilmek için sakla
+        try {
+          window.sessionStorage.setItem(
+            `dietbox_pending_paytr_${createdResults[0].orderNumber}`,
+            JSON.stringify({
+              items: checkoutTrackingItems,
+              value: finalGrandTotal,
+              shipping: totals.logisticsFeeTotal,
+              coupon: appliedCoupon?.code || undefined,
+              userData: purchaseUserData,
+              firstName,
+              startDate,
+              completedOrders: createdResults,
+            })
+          )
+        } catch {}
+
         clearCart()
         setPaytrIframeToken(payData.token)
         setSubmitting(false)
         return
       }
+
+      // Havale / EFT siparişi tamamlandığında purchase gönder
+      trackPurchase({
+        transactionId: createdResults[0].orderNumber,
+        items: checkoutTrackingItems,
+        value: finalGrandTotal,
+        shipping: totals.logisticsFeeTotal,
+        coupon: appliedCoupon?.code || undefined,
+        userData: purchaseUserData,
+      })
 
       clearCart()
       setCartItems([])
@@ -730,7 +855,9 @@ export default function CheckoutPage() {
                 ? `${completedOrders.length} Siparişiniz Onaylandı`
                 : 'Siparişiniz Onaylandı'}
             </span>
-            <h1 className="text-2xl font-extrabold text-slate-900">Teşekkürler, {firstName}!</h1>
+            <h1 className="text-2xl font-extrabold text-slate-900">
+              Teşekkürler{firstName ? `, ${firstName}` : ''}!
+            </h1>
             <p className="text-sm text-slate-600">
               Onay e-postası adresinize gönderilmiştir.
             </p>
@@ -747,12 +874,14 @@ export default function CheckoutPage() {
                   <strong className="text-slate-900">{ord.orderNumber}</strong>
                 </div>
                 <p className="text-xs font-bold text-emerald-800">{ord.packageTitle}</p>
-                <div className="flex justify-between text-xs pt-1 border-t border-slate-200">
-                  <span className="text-slate-500">Başlangıç / Bitiş:</span>
-                  <span className="font-bold text-slate-900">
-                    {startDate} &rarr; {ord.estimatedEndDate} ({ord.totalDeliveryDays} Gün)
-                  </span>
-                </div>
+                {ord.estimatedEndDate && (
+                  <div className="flex justify-between text-xs pt-1 border-t border-slate-200">
+                    <span className="text-slate-500">Başlangıç / Bitiş:</span>
+                    <span className="font-bold text-slate-900">
+                      {startDate} &rarr; {ord.estimatedEndDate} ({ord.totalDeliveryDays} Gün)
+                    </span>
+                  </div>
+                )}
               </div>
             ))}
           </div>
@@ -801,6 +930,26 @@ export default function CheckoutPage() {
               Ana Sayfaya Dön
             </Link>
           </div>
+        </div>
+      </main>
+    )
+  }
+
+  if (paytrFailOrder) {
+    return (
+      <main className="min-h-screen bg-slate-50 py-20 px-4 text-center space-y-4">
+        <div className="max-w-md mx-auto bg-white rounded-3xl p-8 border border-red-200 shadow-lg space-y-4">
+          <h1 className="text-xl font-extrabold text-red-700">Kart Ödemesi Tamamlanamadı</h1>
+          <p className="text-sm text-slate-600">
+            <strong>{paytrFailOrder}</strong> numaralı siparişinizin kart işlemi onaylanmadı.
+            Farklı bir kartla veya Havale/EFT ile yeniden deneyebilirsiniz.
+          </p>
+          <Link
+            href="/paketler"
+            className="inline-flex items-center gap-2 bg-[#51a885] text-white font-semibold px-5 py-2.5 rounded-xl text-sm"
+          >
+            Paketlere Dön
+          </Link>
         </div>
       </main>
     )

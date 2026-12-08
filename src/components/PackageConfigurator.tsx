@@ -1,7 +1,7 @@
 // src/components/PackageConfigurator.tsx
 'use client'
 
-import { useState, useMemo, useEffect } from 'react'
+import { useState, useMemo, useEffect, useRef } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import Link from 'next/link'
 import { createClient } from '@/lib/supabase/client'
@@ -15,6 +15,7 @@ import {
 } from '@/types/database'
 import { calculateDietboxPrice, formatTRY } from '@/lib/pricing-engine'
 import { addCartItem, getCartTotalCount } from '@/lib/cart-storage'
+import { trackViewItem, trackAddToCart } from '@/lib/tracking'
 import {
   ChevronDown,
   ChevronUp,
@@ -406,6 +407,26 @@ export default function PackageConfigurator({
     return [...list].sort((a, b) => a.days - b.days)
   }, [pkg, durations, isOffice, isJuicePackage])
 
+  // Ürün detay görüntüleme olayı (view_item / ViewContent)
+  const viewItemTrackedRef = useRef<string | null>(null)
+  useEffect(() => {
+    const pkgIdStr = String(pkg.id)
+    if (viewItemTrackedRef.current === pkgIdStr) return
+    viewItemTrackedRef.current = pkgIdStr
+
+    const initialPrice =
+      Number(effectiveTiers[0]?.total_price ?? 0) || Number(pkg.daily_base_price || 0)
+
+    trackViewItem({
+      item_id: pkgIdStr,
+      item_name: pkg.title,
+      item_brand: 'DietBox',
+      item_category: (pkg as any).category || 'Diyet Paketleri',
+      price: initialPrice,
+      quantity: 1,
+    })
+  }, [pkg, effectiveTiers])
+
   const [selectedTierIdx, setSelectedTierIdx] = useState<number>(0)
 
   useEffect(() => {
@@ -752,7 +773,8 @@ export default function PackageConfigurator({
       dailyBasePrice: isCustomMixPackage ? 0 : pkg.daily_base_price,
       durationDays: selectedDays,
       customDurationPrice: computedCustomPrice,
-      discountPercentage: isFreeDaySelectable || isCustomMixPackage ? 0 : currentTier?.discount_percentage || 0,
+      discountPercentage:
+        isFreeDaySelectable || isCustomMixPackage ? 0 : currentTier?.discount_percentage || 0,
       dailyCustomizationDelta,
       district: currentDistrict,
       neighborhood: currentNeighborhood,
@@ -835,6 +857,19 @@ export default function PackageConfigurator({
       prefillHeight: searchParams.get('height') || '',
       prefillWeight: searchParams.get('weight') || '',
     })
+
+    trackAddToCart(
+      {
+        item_id: String(pkg.id),
+        item_name: pkg.title,
+        item_brand: 'DietBox',
+        item_category: (pkg as any).category || 'Diyet Paketleri',
+        item_variant: periodBadge,
+        price: Number(priceBreakdown.unitTotal || 0),
+        quantity: effectiveQuantity,
+      },
+      Number(priceBreakdown.grandTotal || 0)
+    )
 
     setCartCount(getCartTotalCount())
     return true

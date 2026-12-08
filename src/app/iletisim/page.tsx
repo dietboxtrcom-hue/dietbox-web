@@ -6,6 +6,7 @@ import Link from 'next/link'
 import { createClient } from '@/lib/supabase/client'
 import SiteHeader from '@/components/SiteHeader'
 import SiteFooter from '@/components/SiteFooter'
+import { trackGenerateLead, splitFullName } from '@/lib/tracking'
 import {
   MapPin,
   Phone,
@@ -55,13 +56,27 @@ export default function ContactPage() {
     }
     setLoading(true)
     const supabase = createClient()
-    await supabase.from('contact_messages').insert({
+    const { error } = await supabase.from('contact_messages').insert({
       full_name: fullName,
       email,
       phone,
       message,
     })
     setLoading(false)
+
+    if (error) {
+      alert('Mesajınız gönderilirken bir hata oluştu. Lütfen tekrar deneyin.')
+      return
+    }
+
+    const { first_name, last_name } = splitFullName(fullName)
+    trackGenerateLead('iletisim_formu', {
+      email,
+      phone,
+      first_name,
+      last_name,
+    })
+
     setSent(true)
     setFullName('')
     setEmail('')
@@ -95,7 +110,7 @@ export default function ContactPage() {
           </nav>
 
           <h1 className="text-2xl sm:text-3xl font-black text-white tracking-tight">
-            İletişim & Bize Ulaşın
+            İletişim &amp; Bize Ulaşın
           </h1>
           <p className="text-xs sm:text-sm text-white/75 max-w-2xl">
             Diyet paketlerimiz, kalori planlaması, kurumsal iş birlikleri veya teslimat bölgelerimiz hakkında her zaman yanınızdayız.
@@ -122,7 +137,7 @@ export default function ContactPage() {
                   <MapPin className="w-5 h-5 text-[#eab130]" />
                 </div>
                 <div>
-                  <h3 className="font-extrabold text-slate-900 text-base">Merkez Mutfak & Adres</h3>
+                  <h3 className="font-extrabold text-slate-900 text-base">Merkez Mutfak &amp; Adres</h3>
                   <p className="text-xs sm:text-sm text-slate-600 mt-0.5">
                     {settings?.address ||
                       'Aydınevler Mah. Kırçiçeği Cd. 34854 Maltepe / İstanbul'}
