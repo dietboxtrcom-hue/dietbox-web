@@ -3,23 +3,32 @@
 
 import { useEffect, useState } from 'react'
 import Link from 'next/link'
+import { usePathname } from 'next/navigation'
 import { Cookie, Settings2, Check } from 'lucide-react'
 import { getStoredConsent, saveConsentPreferences } from '@/lib/tracking'
 
 export default function CookieConsent() {
+  const pathname = usePathname()
+  const isInternalRoute =
+    pathname?.startsWith('/admin') || pathname?.startsWith('/kurye')
+
   const [visible, setVisible] = useState(false)
   const [showDetails, setShowDetails] = useState(false)
   const [analytics, setAnalytics] = useState(true)
   const [marketing, setMarketing] = useState(true)
 
   useEffect(() => {
+    if (isInternalRoute) {
+      setVisible(false)
+      return
+    }
     const existing = getStoredConsent()
     if (!existing) {
       setVisible(true)
     }
-  }, [])
+  }, [isInternalRoute])
 
-  if (!visible) return null
+  if (isInternalRoute || !visible) return null
 
   const handleAcceptAll = () => {
     saveConsentPreferences({ analytics: true, marketing: true })
@@ -48,7 +57,10 @@ export default function CookieConsent() {
             <p className="text-xs text-slate-300 leading-relaxed">
               DietBox olarak deneyiminizi geliştirmek, site trafiğini analiz etmek ve size özel
               kampanyalar sunmak için çerezler kullanıyoruz. Detaylar için{' '}
-              <Link href="/kvkk" className="underline text-emerald-400 hover:text-emerald-300">
+              <Link
+                href="/kurumsal/kvkk"
+                className="underline text-emerald-400 hover:text-emerald-300"
+              >
                 KVKK &amp; Çerez Politikamızı
               </Link>{' '}
               inceleyebilirsiniz.
