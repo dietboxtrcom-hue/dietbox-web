@@ -777,8 +777,164 @@ export async function POST(request: Request) {
     }
 
     if (action === 'delete_calendar_block') {
+      const { data: blockToDelete } = await supabase
+        .from('calendar_blocks')
+        .select('*')
+        .eq('id', payload.id)
+        .single()
+
       await supabase.from('calendar_blocks').delete().eq('id', payload.id)
-      return NextResponse.json({ success: true })
+
+      let restoredCount = 0
+      const reopenedDate = blockToDelete?.blocked_date
+        ? String(blockToDelete.blocked_date).slice(0, 10)
+        : ''
+      const todayStr = format(new Date(), 'yyyy-MM-dd')
+
+      // Sadece gelecekteki bir resmi tatil (holiday) silindiyse aktif siparişleri bu güne geri çek
+      if (
+        blockToDelete?.block_type === 'holiday' &&
+        reopenedDate &&
+        reopenedDate >= todayStr
+      ) {
+        const reopenedObj = parseISO(reopenedDate)
+        const isReopenedSun = isSunday(reopenedObj)
+        const isReopenedSat = isSaturday(reopenedObj)
+        const reopenedDow = reopenedObj.getDay()
+
+        if (!isReopenedSun) {
+          const handledOrderIds = new Set<string>()
+
+          const pullFromTail = async (orderId: string, qtyToRemove: number) => {
+            let remaining = qtyToRemove
+            const { data: tailRows } = await supabase
+              .from('order_deliveries')
+              .select('id, package_quantity, delivery_date')
+              .eq('order_id', orderId)
+              .eq('status', 'scheduled')
+              .gt('delivery_date', reopenedDate)
+              .order('delivery_date', { ascending: false })
+
+            for (const row of tailRows || []) {
+              if (remaining <= 0) break
+              const rowQty = Math.max(1, Number(row.package_quantity || 1))
+              if (rowQty > remaining) {
+                await supabase
+                  .from('order_deliveries')
+                  .update({ package_quantity: rowQty - remaining })
+                  .eq('id', row.id)
+                remaining = 0
+              } else {
+                await supabase.from('order_deliveries').delete().eq('id', row.id)
+                remaining -= rowQty
+              }
+            }
+          }
+
+          const syncOrderEndDate = async (orderId: string) => {
+            const { data: maxRow } = await supabase
+              .from('order_deliveries')
+              .select('delivery_date')
+              .eq('order_id', orderId)
+              .in('status', ['scheduled', 'preparing', 'delivered'])
+              .order('delivery_date', { ascending: false })
+              .limit(1)
+            const newEnd = maxRow?.[0]?.delivery_date
+            if (newEnd) {
+              await supabase
+                .from('orders')
+                .update({ estimated_end_date: newEnd })
+                .eq('id', orderId)
+            }
+          }
+
+          // 1) Tatil eklenirken 'holiday_shifted' yapılan kayıtları geri aç
+          const { data: shiftedRows } = await supabase
+            .from('order_deliveries')
+            .select('id, order_id, package_quantity')
+            .eq('delivery_date', reopenedDate)
+            .eq('status', 'holiday_shifted')
+
+          for (const item of shiftedRows || []) {
+            const { data: ord } = await supabase
+              .from('orders')
+              .select('id, status, is_archived')
+              .eq('id', item.order_id)
+              .single()
+
+            if (!ord || ord.status !== 'active' || ord.is_archived) continue
+
+            const qty = Math.max(1, Number(item.package_quantity || 1))
+            await supabase
+              .from('order_deliveries')
+              .update({ status: 'scheduled' })
+              .eq('id', item.id)
+
+            await pullFromTail(item.order_id, qty)
+            await syncOrderEndDate(item.order_id)
+            handledOrderIds.add(item.order_id)
+            restoredCount++
+          }
+
+          // 2) Tatil kapalıyken oluşturulan / dondurularak bu günü atlayan aktif siparişleri geri çek
+          const { data: candidateOrders } = await supabase
+            .from('orders')
+            .select('id, delivery_schedule_type, excluded_weekdays')
+            .eq('status', 'active')
+            .or('is_archived.is.null,is_archived.eq.false')
+            .lte('start_date', reopenedDate)
+            .gt('estimated_end_date', reopenedDate)
+
+          for (const ord of candidateOrders || []) {
+            if (handledOrderIds.has(ord.id)) continue
+            if (isReopenedSat && ord.delivery_schedule_type === 'weekdays_only') continue
+            if (
+              Array.isArray(ord.excluded_weekdays) &&
+              ord.excluded_weekdays.map(Number).includes(reopenedDow)
+            ) {
+              continue
+            }
+
+            const { data: existingOnDate } = await supabase
+              .from('order_deliveries')
+              .select('id')
+              .eq('order_id', ord.id)
+              .eq('delivery_date', reopenedDate)
+              .limit(1)
+
+            if (existingOnDate && existingOnDate.length > 0) continue
+
+            const { data: futureScheduled } = await supabase
+              .from('order_deliveries')
+              .select('id, package_quantity')
+              .eq('order_id', ord.id)
+              .eq('status', 'scheduled')
+              .gt('delivery_date', reopenedDate)
+
+            const availableQty = (futureScheduled || []).reduce(
+              (sum, r) => sum + Math.max(1, Number(r.package_quantity || 1)),
+              0
+            )
+            if (availableQty <= 0) continue
+
+            const desiredQty =
+              isReopenedSat && ord.delivery_schedule_type === 'every_day_sat_double' ? 2 : 1
+            const pullQty = Math.min(desiredQty, availableQty)
+
+            await pullFromTail(ord.id, pullQty)
+            await supabase.from('order_deliveries').insert({
+              order_id: ord.id,
+              delivery_date: reopenedDate,
+              package_quantity: pullQty,
+              status: 'scheduled',
+            })
+            await syncOrderEndDate(ord.id)
+            restoredCount++
+          }
+        }
+      }
+
+      return NextResponse.json({ success: true, restoredCount })
     }
 
     if (action === 'update_delivery_status') {
