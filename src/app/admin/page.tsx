@@ -5158,21 +5158,23 @@ export default function AdminDashboardPage() {
                       : cleanP.startsWith('0')
                       ? `9${cleanP}`
                       : `90${cleanP}`
-                    return custMsgType === 'customer' &&
-                      custMsgContent.trim() &&
-                      waP.length >= 10 ? (
+                    const waText = custMsgContent.trim()
+                      ? `Merhaba ${selectedCustomer.name}, DietBox: ${custMsgContent.trim()}`
+                      : `Merhaba ${selectedCustomer.name}, DietBox olarak sizinle iletişime geçiyoruz.`
+
+                    return waP.length >= 10 ? (
                       <a
-                        href={`https://wa.me/${waP}?text=${encodeURIComponent(
-                          `Merhaba ${selectedCustomer.name}, DietBox: ${custMsgContent.trim()}`
-                        )}`}
+                        href={`https://wa.me/${waP}?text=${encodeURIComponent(waText)}`}
                         target="_blank"
                         rel="noreferrer"
-                        className="text-xs font-bold text-emerald-700 hover:underline inline-flex items-center gap-1"
+                        className="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold px-3.5 py-2 rounded-xl inline-flex items-center gap-1.5 transition"
                       >
-                        WhatsApp&apos;tan da Gönder <ExternalLink className="w-3.5 h-3.5" />
+                        WhatsApp&apos;tan Gönder <ExternalLink className="w-3.5 h-3.5" />
                       </a>
                     ) : (
-                      <span />
+                      <span className="text-[11px] text-slate-400">
+                        WhatsApp için geçerli telefon kayıtlı değil
+                      </span>
                     )
                   })()}
 
@@ -5205,6 +5207,26 @@ export default function AdminDashboardPage() {
                         <span className="opacity-75">
                           {new Date(m.created_at).toLocaleString('tr-TR')}
                         </span>
+                        {m.note_type === 'customer' && (() => {
+                          const cleanP = String(selectedCustomer.phone || '').replace(/\D/g, '')
+                          const waP = cleanP.startsWith('90')
+                            ? cleanP
+                            : cleanP.startsWith('0')
+                            ? `9${cleanP}`
+                            : `90${cleanP}`
+                          return waP.length >= 10 ? (
+                            <a
+                              href={`https://wa.me/${waP}?text=${encodeURIComponent(
+                                `Merhaba ${selectedCustomer.name}, DietBox: ${m.content}`
+                              )}`}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="bg-emerald-600 hover:bg-emerald-700 text-white px-2 py-0.5 rounded font-bold inline-flex items-center gap-1"
+                            >
+                              WhatsApp <ExternalLink className="w-3 h-3" />
+                            </a>
+                          ) : null
+                        })()}
                         <button
                           type="button"
                           onClick={async () => {
