@@ -529,14 +529,16 @@ export async function POST(request: Request) {
 
       await supabase.from('orders').update({ estimated_end_date: newEndDate }).eq('id', orderId)
 
-      await sendFreezeEmails({
-        orderNumber: order.order_number,
-        customerName: order.customer_name,
-        customerEmail: order.customer_email,
-        customerPhone: order.customer_phone,
-        frozenDate: frozenDateForMail,
-        newEndDate,
-      })
+      if (!isAdmin) {
+        await sendFreezeEmails({
+          orderNumber: order.order_number,
+          customerName: order.customer_name,
+          customerEmail: order.customer_email,
+          customerPhone: order.customer_phone,
+          frozenDate: frozenDateForMail,
+          newEndDate,
+        })
+      }
 
       return NextResponse.json({ success: true, newEndDate })
     }

@@ -124,12 +124,29 @@ function getProductionGroupRank(shortPkg: string, rawTitle: string): number {
     if (isLF) return 3
     return 1
   }
-  // 4: Zayıflama ve Dengeli
-  if (s.includes('zayıflama') || s.includes('zayiflama')) return 4
+  // 4: Zayıflama ve Dengeli (tek başına "Süt Ürünsüz" / "Laktozsuz" olarak geçen eski Zayıflama kayıtları dahil)
+  const isStandaloneDairyOrLactose =
+    (isDF || isLF) &&
+    !isGF &&
+    !is21 &&
+    !isOfis &&
+    !isFasting &&
+    !s.includes('hamile') &&
+    !s.includes('emziren') &&
+    !/\banne\b/.test(s) &&
+    !s.includes('sporcu') &&
+    !s.includes('keto') &&
+    !s.includes('protein+') &&
+    !s.includes('detoks') &&
+    !s.includes('detox') &&
+    !s.includes('özel') &&
+    !s.includes('ozel')
+
+  if (s.includes('zayıflama') || s.includes('zayiflama') || isStandaloneDairyOrLactose) return 4
   // 5: Protein+ (Zayıflama paketinin hemen altında)
   if (s.includes('protein+')) return 5
-  // 6: Hamile / Emziren Anne
-  if (s.includes('hamile') || s.includes('emziren')) return 6
+  // 6: Hamile / Emziren Anne (eski "Laktozsuz Anne" / "Süt Ürünsüz Anne" kayıtları dahil)
+  if (s.includes('hamile') || s.includes('emziren') || /\banne\b/.test(s)) return 6
   // 7: 21 Günlük
   if (is21) return 7
   // 8: Ofis
@@ -509,13 +526,13 @@ export async function exportStyledDispatchExcel(
     const rankB = getProductionGroupRank(shortB, ordB.package_title || '')
     if (rankA !== rankB) return rankA - rankB
 
-    const pkgCmp = shortA.localeCompare(shortB, 'tr')
-    if (pkgCmp !== 0) return pkgCmp
-
-    // Aynı paket içinde Süt Ürünsüz ve Laktozsuz olanlar en üste gelsin
+    // Aynı grup içinde Süt Ürünsüz ve Laktozsuz olanlar alfabetik sıradan önce en üste gelsin
     const sensA = getSensitivitySortRank(ordA)
     const sensB = getSensitivitySortRank(ordB)
     if (sensA !== sensB) return sensA - sensB
+
+    const pkgCmp = shortA.localeCompare(shortB, 'tr')
+    if (pkgCmp !== 0) return pkgCmp
 
     // 21 Günlük paketlerde 1. Hafta -> 2. Hafta -> 3. Hafta -> Juice
     const phaseA = get21DayPhaseInfo(a, selectedDate).rank
