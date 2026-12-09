@@ -372,9 +372,16 @@ export default function KuryeBlueCabExportPage() {
       })
 
       const currentSnapshotRows = Array.from(currentOrderMap.values())
-      const removedRows: CourierSnapshotRow[] = latestPrevSnap
-        ? latestPrevSnap.rows.filter((r) => !currentOrderMap.has(r.orderId))
-        : []
+      const removedRows: (CourierSnapshotRow & { removedQty: number })[] = []
+      if (latestPrevSnap) {
+        latestPrevSnap.rows.forEach((r) => {
+          const prevQty = Math.max(1, Number(r.qty || 1))
+          const curQty = currentOrderMap.get(r.orderId)?.qty || 0
+          if (curQty < prevQty) {
+            removedRows.push({ ...r, removedQty: prevQty - curQty })
+          }
+        })
+      }
 
       const wb = new ExcelJS.Workbook()
       wb.creator = 'DietBox'
@@ -480,10 +487,11 @@ export default function KuryeBlueCabExportPage() {
         })
       })
 
-      // Önceki indirmeden sonra çıkan / iptal edilen üyeleri en altta kırmızı belirt
+      // Önceki indirmeden sonra çıkan / iptal edilen üyeleri paket adedi kadar en altta kırmızı belirt
       if (removedRows.length > 0) {
+        const totalRemovedPackages = removedRows.reduce((s, r) => s + r.removedQty, 0)
         const sepRow = ws.addRow([
-          `ÖNCEKİ İNDİRMEDEN SONRA ÇIKANLAR / İPTAL EDİLENLER (${removedRows.length} ÜYE)`,
+          `ÖNCEKİ İNDİRMEDEN SONRA ÇIKANLAR / İPTAL EDİLENLER (${removedRows.length} ÜYE • ${totalRemovedPackages} PAKET)`,
         ])
         ws.mergeCells(sepRow.number, 1, sepRow.number, headers.length)
         sepRow.height = 22
@@ -493,30 +501,32 @@ export default function KuryeBlueCabExportPage() {
         sepCell.alignment = { horizontal: 'center', vertical: 'middle' }
 
         removedRows.forEach((rem) => {
-          const row = ws.addRow([
-            'İPTAL',
-            rem.semt,
-            rem.saat || '',
-            rem.adSoyad,
-            rem.tel,
-            rem.adres,
-            rem.not || '',
-            'DİETBOX',
-          ])
-          row.height = 22
-          row.eachCell({ includeEmpty: true }, (cell, colNumber) => {
-            cell.font = { name: 'Calibri', bold: colNumber <= 4, size: 10, color: { argb: 'FF991B1B' } }
-            cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFEE2E2' } }
-            cell.alignment = {
-              horizontal:
-                colNumber === 1 || colNumber === 3 || colNumber === 5 || colNumber === 8
-                  ? 'center'
-                  : 'left',
-              vertical: 'middle',
-              wrapText: colNumber === 6 || colNumber === 7,
-            }
-            cell.border = thinBorder
-          })
+          for (let i = 0; i < rem.removedQty; i++) {
+            const row = ws.addRow([
+              'İPTAL',
+              rem.semt,
+              rem.saat || '',
+              rem.adSoyad,
+              rem.tel,
+              rem.adres,
+              rem.not || '',
+              'DİETBOX',
+            ])
+            row.height = 22
+            row.eachCell({ includeEmpty: true }, (cell, colNumber) => {
+              cell.font = { name: 'Calibri', bold: colNumber <= 4, size: 10, color: { argb: 'FF991B1B' } }
+              cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFEE2E2' } }
+              cell.alignment = {
+                horizontal:
+                  colNumber === 1 || colNumber === 3 || colNumber === 5 || colNumber === 8
+                    ? 'center'
+                    : 'left',
+                vertical: 'middle',
+                wrapText: colNumber === 6 || colNumber === 7,
+              }
+              cell.border = thinBorder
+            })
+          }
         })
       }
 

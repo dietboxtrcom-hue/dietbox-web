@@ -530,12 +530,13 @@ export async function exportStyledDispatchExcel(
     return String(ordA.customer_name || '').localeCompare(String(ordB.customer_name || ''), 'tr')
   })
 
-  // Mevcut günün snapshot verisini hazırla ve gidenleri (iptal/dondurulanları) bul
-  const currentOrderIds = new Set<string>()
+  // Mevcut günün snapshot verisini hazırla ve gidenleri (iptal/dondurulanları) adet bazlı bul
+  const currentQtyMap = new Map<string, number>()
   const currentSnapshotRows: SnapshotRow[] = sorted.map((item) => {
     const order = item.orders || {}
     const orderId = String(order.id || item.order_id || '')
-    currentOrderIds.add(orderId)
+    const qty = Math.max(1, Number(item.package_quantity || 1))
+    currentQtyMap.set(orderId, (currentQtyMap.get(orderId) || 0) + qty)
 
     const shortPkg = getShortPackageName(order.package_title || '')
     const phaseLabel = get21DayPhaseInfo(item, selectedDate).label
@@ -550,13 +551,20 @@ export async function exportStyledDispatchExcel(
       dietitianInfo: extractDietitianAndCalorieNote(order),
       customInfo: extractCustomizationNote(order, deliveryNote),
       allergenNote: cleanAllergenNoteForKitchen(order.order_note),
-      qty: Number(item.package_quantity || 1),
+      qty,
     }
   })
 
-  const removedRows: SnapshotRow[] = prevSnapshot
-    ? prevSnapshot.rows.filter((r) => !currentOrderIds.has(r.orderId))
-    : []
+  const removedRows: (SnapshotRow & { removedQty: number })[] = []
+  if (prevSnapshot) {
+    prevSnapshot.rows.forEach((r) => {
+      const prevQty = Math.max(1, Number(r.qty || 1))
+      const curQty = currentQtyMap.get(r.orderId) || 0
+      if (curQty < prevQty) {
+        removedRows.push({ ...r, removedQty: prevQty - curQty })
+      }
+    })
+  }
 
   const wb = new ExcelJS.Workbook()
   wb.creator = 'DietBox'
@@ -712,10 +720,13 @@ export async function exportStyledDispatchExcel(
     }
   })
 
-  // 4) Önceki indirmeden sonra listeden çıkan (iptal/dondurulan) üyeleri en altta KIRMIZI göster
+  // 4) Önceki indirmeden sonra listeden çıkan (iptal/dondurulan) üyeleri adet kadar en altta KIRMIZI göster
   if (removedRows.length > 0) {
+    const totalRemovedPackages = removedRows.reduce((s, r) => s + r.removedQty, 0)
     const sepRow = ws.addRow([
-      toUpperTR(`ÖNCEKİ İNDİRMEDEN SONRA ÇIKANLAR / İPTAL EDİLENLER (${removedRows.length} ÜYE)`),
+      toUpperTR(
+        `ÖNCEKİ İNDİRMEDEN SONRA ÇIKANLAR / İPTAL EDİLENLER (${removedRows.length} ÜYE • ${totalRemovedPackages} PAKET)`
+      ),
     ])
     ws.mergeCells(sepRow.number, 1, sepRow.number, headers.length)
     sepRow.height = 22
@@ -725,26 +736,28 @@ export async function exportStyledDispatchExcel(
     sepCell.alignment = { horizontal: 'center', vertical: 'middle' }
 
     removedRows.forEach((rem) => {
-      const row = ws.addRow([
-        toUpperTR('İPTAL / GİDEN'),
-        toUpperTR(rem.customerName),
-        toUpperTR(rem.displayPkg),
-        toUpperTR(rem.dietitianInfo),
-        toUpperTR(rem.customInfo),
-        toUpperTR(rem.allergenNote),
-        toUpperTR(rem.orderNumber),
-      ])
-      row.height = 26
-      row.eachCell({ includeEmpty: true }, (cell, colNumber) => {
-        cell.font = { name: 'Calibri', bold: colNumber <= 3, size: 9.5, color: { argb: 'FF991B1B' } }
-        cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFEE2E2' } }
-        cell.alignment = {
-          horizontal: colNumber === 1 || colNumber === 7 ? 'center' : 'left',
-          vertical: 'middle',
-          wrapText: true,
-        }
-        cell.border = thinBorder
-      })
+      for (let i = 0; i < rem.removedQty; i++) {
+        const row = ws.addRow([
+          toUpperTR('1 PAKET\n(İPTAL / GİDEN)'),
+          toUpperTR(rem.customerName),
+          toUpperTR(rem.displayPkg),
+          toUpperTR(rem.dietitianInfo),
+          toUpperTR(rem.customInfo),
+          toUpperTR(rem.allergenNote),
+          toUpperTR(rem.orderNumber),
+        ])
+        row.height = 26
+        row.eachCell({ includeEmpty: true }, (cell, colNumber) => {
+          cell.font = { name: 'Calibri', bold: colNumber <= 3, size: 9.5, color: { argb: 'FF991B1B' } }
+          cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFEE2E2' } }
+          cell.alignment = {
+            horizontal: colNumber === 1 || colNumber === 7 ? 'center' : 'left',
+            vertical: 'middle',
+            wrapText: true,
+          }
+          cell.border = thinBorder
+        })
+      }
     })
   }
 
