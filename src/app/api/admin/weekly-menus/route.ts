@@ -23,6 +23,39 @@ function formatWeekRangeTR(weekStartDate: string): string {
   }
 }
 
+async function getSentLogForWeek(
+  supabase: ReturnType<typeof createAdminClient>,
+  weekStartDate: string
+): Promise<Record<string, string>> {
+  try {
+    const { data } = await supabase
+      .from('system_settings')
+      .select('value')
+      .eq('key', `weekly_menu_sent_log_${weekStartDate}`)
+      .single()
+    if (data?.value && typeof data.value === 'object' && !Array.isArray(data.value)) {
+      return data.value as Record<string, string>
+    }
+  } catch {
+    // İlk gönderim: kayıt yok
+  }
+  return {}
+}
+
+async function saveSentLogForWeek(
+  supabase: ReturnType<typeof createAdminClient>,
+  weekStartDate: string,
+  sentLog: Record<string, string>
+) {
+  await supabase.from('system_settings').upsert(
+    {
+      key: `weekly_menu_sent_log_${weekStartDate}`,
+      value: sentLog,
+    },
+    { onConflict: 'key' }
+  )
+}
+
 export async function GET(request: Request) {
   try {
     const session = await getAdminSessionFromRequest(request)
@@ -45,18 +78,73 @@ export async function GET(request: Request) {
 
     const targetWeek = weekStart || weeks[0] || null
     let menus: any[] = []
+    let recipients: any[] = []
 
     if (targetWeek) {
-      const { data, error } = await supabase
-        .from('weekly_menus')
-        .select('*')
-        .eq('week_start_date', targetWeek)
-        .order('program_key', { ascending: true })
-      if (error) throw error
-      menus = data || []
+      const weekEndDate = format(addDays(parseISO(targetWeek), 6), 'yyyy-MM-dd')
+
+      const [{ data: menuRows, error: menuErr }, { data: activeOrders, error: ordErr }, sentLog] =
+        await Promise.all([
+          supabase
+            .from('weekly_menus')
+            .select('*')
+            .eq('week_start_date', targetWeek)
+            .order('program_key', { ascending: true }),
+          supabase
+            .from('orders')
+            .select(
+              'id, order_number, customer_name, customer_email, package_title, start_date, estimated_end_date'
+            )
+            .eq('status', 'active')
+            .or('is_archived.is.null,is_archived.eq.false')
+            .gte('estimated_end_date', targetWeek)
+            .lte('start_date', weekEndDate)
+            .order('created_at', { ascending: false }),
+          getSentLogForWeek(supabase, targetWeek),
+        ])
+
+      if (menuErr) throw menuErr
+      if (ordErr) throw ordErr
+
+      menus = menuRows || []
+      const menuByProgram = new Map<string, any>()
+      menus.forEach((m) => menuByProgram.set(m.program_key, m))
+
+      const seenKeys = new Set<string>()
+      for (const order of activeOrders || []) {
+        const programKey = resolveOrderProgramKey(order, targetWeek)
+        if (!programKey) continue
+        const matchedMenu = menuByProgram.get(programKey)
+        if (!matchedMenu) continue
+
+        const email = String(order.customer_email || '').trim().toLowerCase()
+        const hasValidEmail = Boolean(email && email.includes('@'))
+        const recipientKey = hasValidEmail
+          ? `${email}::${programKey}`
+          : `no-email::${order.id}::${programKey}`
+
+        if (seenKeys.has(recipientKey)) continue
+        seenKeys.add(recipientKey)
+
+        const sentAt = hasValidEmail ? sentLog[recipientKey] || null : null
+
+        recipients.push({
+          recipientKey,
+          orderId: order.id,
+          orderNumber: order.order_number || '-',
+          customerName: order.customer_name || 'Değerli Üyemiz',
+          email: hasValidEmail ? email : '',
+          hasValidEmail,
+          packageTitle: order.package_title || '',
+          programKey,
+          programLabel: matchedMenu.program_label || getProgramLabel(programKey),
+          alreadySent: Boolean(sentAt),
+          sentAt,
+        })
+      }
     }
 
-    return NextResponse.json({ weeks, activeWeek: targetWeek, menus })
+    return NextResponse.json({ weeks, activeWeek: targetWeek, menus, recipients })
   } catch (err: any) {
     return NextResponse.json({ error: err?.message || 'Menüler alınamadı.' }, { status: 500 })
   }
@@ -129,7 +217,7 @@ export async function POST(request: Request) {
       })
     }
 
-    // 2) JSON İŞLEMLERİ (SİLME, PROGRAM DEĞİŞTİRME, TOPLU MAİL)
+    // 2) JSON İŞLEMLERİ (SİLME, PROGRAM DEĞİŞTİRME, TOPLU / SEÇİMLİ / YENİ ÜYE MAİL)
     const body = await request.json()
     const { action, payload } = body
 
@@ -156,8 +244,17 @@ export async function POST(request: Request) {
     if (action === 'send_weekly_emails') {
       const weekStartDate = String(payload?.weekStartDate || '').slice(0, 10)
       const onlyProgramKey = payload?.programKey ? String(payload.programKey) : null
+      const mode: 'unsent_only' | 'selected' | 'all' = payload?.mode || 'unsent_only'
+      const selectedKeys: string[] = Array.isArray(payload?.selectedKeys)
+        ? payload.selectedKeys.map(String)
+        : []
+      const selectedSet = new Set(selectedKeys)
+
       if (!weekStartDate) {
         return NextResponse.json({ error: 'Hafta başlangıç tarihi zorunlu.' }, { status: 400 })
+      }
+      if (mode === 'selected' && selectedSet.size === 0) {
+        return NextResponse.json({ error: 'En az bir üye seçmelisiniz.' }, { status: 400 })
       }
 
       const weekEndDate = format(addDays(parseISO(weekStartDate), 6), 'yyyy-MM-dd')
@@ -172,7 +269,11 @@ export async function POST(request: Request) {
         menuQuery = menuQuery.eq('program_key', onlyProgramKey)
       }
 
-      const { data: weekMenus, error: menuErr } = await menuQuery
+      const [{ data: weekMenus, error: menuErr }, sentLog] = await Promise.all([
+        menuQuery,
+        getSentLogForWeek(supabase, weekStartDate),
+      ])
+
       if (menuErr) throw menuErr
       if (!weekMenus || weekMenus.length === 0) {
         return NextResponse.json(
@@ -195,12 +296,15 @@ export async function POST(request: Request) {
 
       if (ordErr) throw ordErr
 
-      const sentKeys = new Set<string>()
-      const sentCountByMenuId = new Map<number, number>()
+      const processedKeys = new Set<string>()
+      const touchedMenuIds = new Set<number>()
       let sentCount = 0
       let failedCount = 0
       let skippedNoEmail = 0
       let skippedNoMenu = 0
+      let skippedAlreadySent = 0
+
+      const nowIso = new Date().toISOString()
 
       for (const order of activeOrders || []) {
         const email = String(order.customer_email || '').trim().toLowerCase()
@@ -222,8 +326,17 @@ export async function POST(request: Request) {
         }
 
         const dedupeKey = `${email}::${programKey}`
-        if (sentKeys.has(dedupeKey)) continue
-        sentKeys.add(dedupeKey)
+        if (processedKeys.has(dedupeKey)) continue
+        processedKeys.add(dedupeKey)
+
+        if (mode === 'selected' && !selectedSet.has(dedupeKey)) {
+          continue
+        }
+
+        if (mode === 'unsent_only' && sentLog[dedupeKey]) {
+          skippedAlreadySent++
+          continue
+        }
 
         const ok = await sendWeeklyMenuEmail({
           email,
@@ -236,21 +349,36 @@ export async function POST(request: Request) {
 
         if (ok) {
           sentCount++
-          sentCountByMenuId.set(
-            matchedMenu.id,
-            (sentCountByMenuId.get(matchedMenu.id) || 0) + 1
-          )
+          sentLog[dedupeKey] = nowIso
+          touchedMenuIds.add(matchedMenu.id)
         } else {
           failedCount++
         }
       }
 
-      const nowIso = new Date().toISOString()
-      for (const [menuId, count] of sentCountByMenuId.entries()) {
-        await supabase
-          .from('weekly_menus')
-          .update({ sent_at: nowIso, sent_count: count })
-          .eq('id', menuId)
+      if (sentCount > 0) {
+        await saveSentLogForWeek(supabase, weekStartDate, sentLog)
+
+        // Her menünün toplam gönderilen benzersiz üye sayısını sentLog'dan hesapla
+        const totalByProgram = new Map<string, number>()
+        Object.keys(sentLog).forEach((k) => {
+          const prog = k.split('::')[1]
+          if (prog) {
+            totalByProgram.set(prog, (totalByProgram.get(prog) || 0) + 1)
+          }
+        })
+
+        for (const menu of weekMenus) {
+          if (touchedMenuIds.has(menu.id)) {
+            await supabase
+              .from('weekly_menus')
+              .update({
+                sent_at: nowIso,
+                sent_count: totalByProgram.get(menu.program_key) || 0,
+              })
+              .eq('id', menu.id)
+          }
+        }
       }
 
       return NextResponse.json({
@@ -259,6 +387,7 @@ export async function POST(request: Request) {
         failedCount,
         skippedNoEmail,
         skippedNoMenu,
+        skippedAlreadySent,
       })
     }
 

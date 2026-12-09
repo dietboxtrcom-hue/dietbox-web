@@ -1,7 +1,7 @@
 // src/components/admin/WeeklyMenusManager.tsx
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { addDays, format, nextMonday, isMonday } from 'date-fns'
 import {
   Upload,
@@ -12,6 +12,11 @@ import {
   CheckCircle2,
   FileText,
   Calendar,
+  Users,
+  Search,
+  X,
+  Clock,
+  AlertCircle,
 } from 'lucide-react'
 
 const PROGRAM_OPTIONS = [
@@ -29,21 +34,68 @@ const PROGRAM_OPTIONS = [
   { key: 'sporcu', label: 'Sporcu Beslenme' },
 ]
 
+interface RecipientRow {
+  recipientKey: string
+  orderId: string
+  orderNumber: string
+  customerName: string
+  email: string
+  hasValidEmail: boolean
+  packageTitle: string
+  programKey: string
+  programLabel: string
+  alreadySent: boolean
+  sentAt: string | null
+}
+
 function getDefaultMondayStr(): string {
   const now = new Date()
   const target = isMonday(now) ? now : nextMonday(now)
   return format(target, 'yyyy-MM-dd')
 }
 
+function normalizeSearchTR(val?: string | null): string {
+  return String(val || '')
+    .replace(/İ/g, 'i')
+    .replace(/I/g, 'i')
+    .replace(/ı/g, 'i')
+    .toLocaleLowerCase('tr-TR')
+    .replace(/\u0307/g, '')
+    .trim()
+}
+
+function formatSentTimeTR(isoStr?: string | null): string {
+  if (!isoStr) return ''
+  try {
+    return new Date(isoStr).toLocaleString('tr-TR', {
+      day: '2-digit',
+      month: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+    })
+  } catch {
+    return ''
+  }
+}
+
 export default function WeeklyMenusManager() {
   const [weekStartDate, setWeekStartDate] = useState<string>(getDefaultMondayStr)
   const [savedWeeks, setSavedWeeks] = useState<string[]>([])
   const [menus, setMenus] = useState<any[]>([])
+  const [recipients, setRecipients] = useState<RecipientRow[]>([])
   const [loading, setLoading] = useState(true)
   const [uploading, setUploading] = useState(false)
-  const [sendingAll, setSendingAll] = useState(false)
-  const [sendingKey, setSendingKey] = useState<string | null>(null)
+  const [sendingAction, setSendingAction] = useState<string | null>(null)
   const [expandedMenuId, setExpandedMenuId] = useState<number | null>(null)
+
+  // Üye Seçim Modalı State'leri
+  const [pickerOpen, setPickerOpen] = useState(false)
+  const [pickerProgram, setPickerProgram] = useState<string>('all')
+  const [pickerStatusFilter, setPickerStatusFilter] = useState<
+    'all' | 'unsent' | 'sent' | 'no_email'
+  >('all')
+  const [pickerSearch, setPickerSearch] = useState('')
+  const [selectedKeys, setSelectedKeys] = useState<string[]>([])
 
   const fetchMenus = async (targetWeek?: string) => {
     setLoading(true)
@@ -54,6 +106,7 @@ export default function WeeklyMenusManager() {
       if (res.ok) {
         setSavedWeeks(data.weeks || [])
         setMenus(data.menus || [])
+        setRecipients(data.recipients || [])
         if (!targetWeek && data.activeWeek) {
           setWeekStartDate(data.activeWeek)
         }
@@ -66,6 +119,59 @@ export default function WeeklyMenusManager() {
   useEffect(() => {
     fetchMenus()
   }, [])
+
+  const unsentRecipients = useMemo(
+    () => recipients.filter((r) => r.hasValidEmail && !r.alreadySent),
+    [recipients]
+  )
+
+  const sentRecipientsCount = useMemo(
+    () => recipients.filter((r) => r.hasValidEmail && r.alreadySent).length,
+    [recipients]
+  )
+
+  const unsentCountByProgram = useMemo(() => {
+    const map = new Map<string, number>()
+    unsentRecipients.forEach((r) => {
+      map.set(r.programKey, (map.get(r.programKey) || 0) + 1)
+    })
+    return map
+  }, [unsentRecipients])
+
+  const openRecipientPicker = (programKey = 'all') => {
+    setPickerProgram(programKey)
+    setPickerStatusFilter('all')
+    setPickerSearch('')
+    // Varsayılan olarak gönderilmemişleri (yeni eklenenleri) otomatik seçili aç
+    const initialSelected = recipients
+      .filter(
+        (r) =>
+          r.hasValidEmail &&
+          !r.alreadySent &&
+          (programKey === 'all' || r.programKey === programKey)
+      )
+      .map((r) => r.recipientKey)
+    setSelectedKeys(initialSelected)
+    setPickerOpen(true)
+  }
+
+  const filteredPickerRecipients = useMemo(() => {
+    const q = normalizeSearchTR(pickerSearch)
+    return recipients.filter((r) => {
+      if (pickerProgram !== 'all' && r.programKey !== pickerProgram) return false
+      if (pickerStatusFilter === 'unsent' && (!r.hasValidEmail || r.alreadySent)) return false
+      if (pickerStatusFilter === 'sent' && !r.alreadySent) return false
+      if (pickerStatusFilter === 'no_email' && r.hasValidEmail) return false
+      if (!q) return true
+      return (
+        normalizeSearchTR(r.customerName).includes(q) ||
+        normalizeSearchTR(r.email).includes(q) ||
+        normalizeSearchTR(r.orderNumber).includes(q) ||
+        normalizeSearchTR(r.programLabel).includes(q) ||
+        normalizeSearchTR(r.packageTitle).includes(q)
+      )
+    })
+  }, [recipients, pickerProgram, pickerStatusFilter, pickerSearch])
 
   const handleUploadFiles = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const fileList = e.target.files
@@ -135,16 +241,16 @@ export default function WeeklyMenusManager() {
     if (res.ok) fetchMenus(weekStartDate)
   }
 
-  const handleSendEmails = async (onlyProgramKey?: string) => {
-    const confirmMsg = onlyProgramKey
-      ? `Sadece seçili programın (${weekStartDate} haftası) menüsünü aktif üyelere e-posta ile göndermek istiyor musunuz?`
-      : `${weekStartDate} haftasına ait yüklenmiş TÜM menüleri, aktif üyelere kendi paketlerine göre e-posta ile göndermek istiyor musunuz?`
+  const executeSendEmails = async (opts: {
+    mode: 'unsent_only' | 'selected' | 'all'
+    programKey?: string | null
+    selectedKeys?: string[]
+    actionTag: string
+    confirmMsg: string
+  }) => {
+    if (!confirm(opts.confirmMsg)) return
 
-    if (!confirm(confirmMsg)) return
-
-    if (onlyProgramKey) setSendingKey(onlyProgramKey)
-    else setSendingAll(true)
-
+    setSendingAction(opts.actionTag)
     try {
       const res = await fetch('/api/admin/weekly-menus', {
         method: 'POST',
@@ -153,7 +259,9 @@ export default function WeeklyMenusManager() {
           action: 'send_weekly_emails',
           payload: {
             weekStartDate,
-            programKey: onlyProgramKey || null,
+            programKey: opts.programKey || null,
+            mode: opts.mode,
+            selectedKeys: opts.selectedKeys || [],
           },
         }),
       })
@@ -163,13 +271,33 @@ export default function WeeklyMenusManager() {
         return
       }
       alert(
-        `Gönderim tamamlandı!\n\nBaşarılı E-Posta: ${data.sentCount}\nBaşarısız: ${data.failedCount}\nE-Postası Eksik Üye: ${data.skippedNoEmail}\nEşleşmeyen / Kapsam Dışı: ${data.skippedNoMenu}`
+        `Gönderim tamamlandı!\n\nBaşarılı E-Posta: ${data.sentCount}\nBaşarısız: ${data.failedCount}\nDaha Önce Gönderildiği İçin Atlanan: ${data.skippedAlreadySent || 0}\nE-Postası Eksik Üye: ${data.skippedNoEmail}`
       )
+      setPickerOpen(false)
       fetchMenus(weekStartDate)
     } finally {
-      setSendingAll(false)
-      setSendingKey(null)
+      setSendingAction(null)
     }
+  }
+
+  const toggleSelectKey = (key: string) => {
+    setSelectedKeys((prev) =>
+      prev.includes(key) ? prev.filter((k) => k !== key) : [...prev, key]
+    )
+  }
+
+  const selectAllVisibleUnsent = () => {
+    const keys = filteredPickerRecipients
+      .filter((r) => r.hasValidEmail && !r.alreadySent)
+      .map((r) => r.recipientKey)
+    setSelectedKeys(keys)
+  }
+
+  const selectAllVisibleValid = () => {
+    const keys = filteredPickerRecipients
+      .filter((r) => r.hasValidEmail)
+      .map((r) => r.recipientKey)
+    setSelectedKeys(keys)
   }
 
   const weekEndLabel = (() => {
@@ -188,26 +316,46 @@ export default function WeeklyMenusManager() {
         <div className="flex flex-wrap items-start justify-between gap-4 border-b border-slate-100 pb-4">
           <div>
             <h2 className="text-lg font-extrabold text-slate-900">
-              Haftalık Menü Yönetimi (Word / .docx Yükleme &amp; Otomatik Mail)
+              Haftalık Menü Yönetimi (Word / .docx Yükleme &amp; Akıllı Mail Gönderimi)
             </h2>
             <p className="text-xs text-slate-500 mt-0.5">
-              Hafta başlangıç Pazartesi tarihini seçip tüm Word (.docx) menülerini tek seferde
-              yükleyebilirsiniz. Üyeler kendi paketinin menüsünü hem <strong>Hesabım</strong>{' '}
-              panelinde görür hem de e-posta ile alır.
+              Gönderilen üyeler otomatik kaydedilir. Sonradan yeni üye eklendiğinde tek tıkla sadece{' '}
+              <strong>gönderilmemiş üyelere</strong> veya <strong>seçtiğiniz kişilere</strong> mail
+              atabilirsiniz.
             </p>
           </div>
 
-          <button
-            type="button"
-            disabled={sendingAll || menus.length === 0}
-            onClick={() => handleSendEmails()}
-            className="bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-extrabold px-4 py-2.5 rounded-xl inline-flex items-center gap-2 cursor-pointer transition"
-          >
-            <Send className="w-4 h-4" />
-            {sendingAll
-              ? 'E-Postalar Gönderiliyor...'
-              : 'Tüm Aktif Üyelere Mail Gönder'}
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              disabled={
+                Boolean(sendingAction) || menus.length === 0 || unsentRecipients.length === 0
+              }
+              onClick={() =>
+                executeSendEmails({
+                  mode: 'unsent_only',
+                  actionTag: 'unsent_all',
+                  confirmMsg: `${weekStartDate} haftasının menüsünü henüz mail gitmemiş ${unsentRecipients.length} yeni/bekleyen üyeye göndermek istiyor musunuz?\n(Daha önce mail gönderilen ${sentRecipientsCount} üyeye tekrar gitmeyecektir.)`,
+                })
+              }
+              className="bg-emerald-600 hover:bg-emerald-700 disabled:opacity-45 text-white text-xs font-extrabold px-4 py-2.5 rounded-xl inline-flex items-center gap-2 cursor-pointer transition"
+            >
+              <Send className="w-4 h-4" />
+              {sendingAction === 'unsent_all'
+                ? 'Gönderiliyor...'
+                : `Yeni / Gönderilmemişlere Gönder (${unsentRecipients.length})`}
+            </button>
+
+            <button
+              type="button"
+              disabled={Boolean(sendingAction) || menus.length === 0}
+              onClick={() => openRecipientPicker('all')}
+              className="bg-slate-900 hover:bg-slate-800 disabled:opacity-45 text-white text-xs font-extrabold px-4 py-2.5 rounded-xl inline-flex items-center gap-2 cursor-pointer transition"
+            >
+              <Users className="w-4 h-4" />
+              Üye Seç &amp; Gönder ({recipients.length})
+            </button>
+          </div>
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-end">
@@ -275,11 +423,21 @@ export default function WeeklyMenusManager() {
 
       {/* YÜKLENMİŞ MENÜ LİSTESİ */}
       <div className="bg-white rounded-2xl p-6 border border-slate-200 shadow-sm space-y-4">
-        <div className="flex items-center justify-between">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 className="text-base font-extrabold text-slate-900 flex items-center gap-2">
             <Calendar className="w-4 h-4 text-emerald-600" />
             {weekStartDate.split('-').reverse().join('.')} Haftası Yüklenen Menüler ({menus.length})
           </h3>
+          {recipients.length > 0 && (
+            <div className="flex flex-wrap items-center gap-2 text-[11px] font-bold">
+              <span className="bg-emerald-50 text-emerald-800 border border-emerald-200 px-2.5 py-1 rounded-full">
+                Gönderildi: {sentRecipientsCount}
+              </span>
+              <span className="bg-amber-50 text-amber-900 border border-amber-200 px-2.5 py-1 rounded-full">
+                Bekleyen / Yeni: {unsentRecipients.length}
+              </span>
+            </div>
+          )}
         </div>
 
         {loading ? (
@@ -298,6 +456,7 @@ export default function WeeklyMenusManager() {
               const isOpen = expandedMenuId === m.id
               const cols: string[] = Array.isArray(m.columns) ? m.columns : []
               const rows: { day: string; meals: string[] }[] = Array.isArray(m.rows) ? m.rows : []
+              const progUnsent = unsentCountByProgram.get(m.program_key) || 0
 
               return (
                 <div
@@ -329,6 +488,12 @@ export default function WeeklyMenusManager() {
                             Mail Gönderildi ({m.sent_count || 0} üye)
                           </span>
                         )}
+
+                        {progUnsent > 0 && (
+                          <span className="inline-flex items-center gap-1 bg-amber-100 text-amber-900 border border-amber-300 text-[10px] font-extrabold px-2.5 py-0.5 rounded-full">
+                            +{progUnsent} Yeni / Bekleyen Üye
+                          </span>
+                        )}
                       </div>
                       <p className="text-[11px] text-slate-500">
                         {rows.length} Gün • Sütunlar: <strong>{cols.join(' / ')}</strong>
@@ -345,14 +510,35 @@ export default function WeeklyMenusManager() {
                         {isOpen ? 'Önizlemeyi Gizle' : 'Önizle'}
                       </button>
 
+                      {progUnsent > 0 && (
+                        <button
+                          type="button"
+                          disabled={Boolean(sendingAction)}
+                          onClick={() =>
+                            executeSendEmails({
+                              mode: 'unsent_only',
+                              programKey: m.program_key,
+                              actionTag: `unsent_${m.program_key}`,
+                              confirmMsg: `"${m.program_label}" menüsünü henüz mail gitmemiş ${progUnsent} üyeye göndermek istiyor musunuz?`,
+                            })
+                          }
+                          className="bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-bold px-3 py-1.5 rounded-xl inline-flex items-center gap-1.5 cursor-pointer transition"
+                        >
+                          <Send className="w-3.5 h-3.5" />
+                          {sendingAction === `unsent_${m.program_key}`
+                            ? 'Gönderiliyor...'
+                            : `Yeni Üyelere Gönder (${progUnsent})`}
+                        </button>
+                      )}
+
                       <button
                         type="button"
-                        disabled={sendingKey === m.program_key}
-                        onClick={() => handleSendEmails(m.program_key)}
+                        disabled={Boolean(sendingAction)}
+                        onClick={() => openRecipientPicker(m.program_key)}
                         className="bg-slate-900 hover:bg-emerald-600 disabled:opacity-50 text-white text-xs font-bold px-3 py-1.5 rounded-xl inline-flex items-center gap-1.5 cursor-pointer transition"
                       >
-                        <Send className="w-3.5 h-3.5" />
-                        {sendingKey === m.program_key ? 'Gönderiliyor...' : 'Mail Gönder'}
+                        <Users className="w-3.5 h-3.5" />
+                        Üye Seç / Gönder
                       </button>
 
                       <button
@@ -404,6 +590,208 @@ export default function WeeklyMenusManager() {
           </div>
         )}
       </div>
+
+      {/* ÜYE SEÇEREK MAİL GÖNDERME MODALI */}
+      {pickerOpen && (
+        <div className="fixed inset-0 bg-slate-950/75 z-50 flex items-center justify-center p-4 overflow-y-auto">
+          <div className="bg-white rounded-3xl max-w-4xl w-full p-6 max-h-[90vh] flex flex-col gap-4 shadow-2xl">
+            <div className="flex items-start justify-between border-b border-slate-200 pb-3">
+              <div>
+                <h3 className="text-base font-extrabold text-slate-900">
+                  Menü Gönderilecek Üyeleri Seç — {weekStartDate.split('-').reverse().join('.')} Haftası
+                </h3>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Yeni eklenen / gönderilmemiş üyeler otomatik seçili gelir. Dilediğiniz üyeleri
+                  ekleyip çıkararak mail atabilirsiniz.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPickerOpen(false)}
+                className="p-1.5 rounded-full hover:bg-slate-100 cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {/* FİLTRE VE HIZLI SEÇİM ÇUBUĞU */}
+            <div className="flex flex-wrap items-center justify-between gap-2.5">
+              <div className="flex flex-wrap items-center gap-2">
+                <select
+                  value={pickerProgram}
+                  onChange={(e) => setPickerProgram(e.target.value)}
+                  className="border border-slate-300 rounded-xl px-3 py-2 text-xs font-bold bg-white"
+                >
+                  <option value="all">Tüm Programlar ({recipients.length})</option>
+                  {menus.map((m) => (
+                    <option key={m.program_key} value={m.program_key}>
+                      {m.program_label}
+                    </option>
+                  ))}
+                </select>
+
+                <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-xl">
+                  {[
+                    { key: 'all', label: 'Tümü' },
+                    { key: 'unsent', label: 'Gönderilmemiş' },
+                    { key: 'sent', label: 'Gönderilmiş' },
+                    { key: 'no_email', label: 'E-Postasız' },
+                  ].map((st) => (
+                    <button
+                      key={st.key}
+                      type="button"
+                      onClick={() => setPickerStatusFilter(st.key as any)}
+                      className={`px-2.5 py-1 rounded-lg text-[11px] font-bold cursor-pointer transition ${
+                        pickerStatusFilter === st.key
+                          ? 'bg-slate-900 text-white'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      {st.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="relative w-full sm:w-64">
+                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-2.5" />
+                <input
+                  type="text"
+                  placeholder="Üye adı, e-posta, sipariş no..."
+                  value={pickerSearch}
+                  onChange={(e) => setPickerSearch(e.target.value)}
+                  className="w-full border border-slate-300 rounded-xl pl-8 pr-3 py-2 text-xs"
+                />
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={selectAllVisibleUnsent}
+                  className="bg-amber-100 hover:bg-amber-200 text-amber-950 font-bold px-2.5 py-1 rounded-lg cursor-pointer"
+                >
+                  Gönderilmemişleri Seç
+                </button>
+                <button
+                  type="button"
+                  onClick={selectAllVisibleValid}
+                  className="bg-white hover:bg-slate-100 border border-slate-300 text-slate-700 font-bold px-2.5 py-1 rounded-lg cursor-pointer"
+                >
+                  Görünen Tümünü Seç
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSelectedKeys([])}
+                  className="text-red-600 hover:underline font-bold px-2 py-1 cursor-pointer"
+                >
+                  Seçimi Temizle
+                </button>
+              </div>
+              <span className="font-extrabold text-emerald-800">
+                {selectedKeys.length} üye seçili
+              </span>
+            </div>
+
+            {/* ÜYE LİSTESİ */}
+            <div className="flex-1 overflow-y-auto border border-slate-200 rounded-2xl divide-y divide-slate-100">
+              {filteredPickerRecipients.map((r) => {
+                const checked = selectedKeys.includes(r.recipientKey)
+                return (
+                  <label
+                    key={r.recipientKey}
+                    className={`flex items-center justify-between gap-3 px-4 py-2.5 text-xs ${
+                      !r.hasValidEmail
+                        ? 'bg-slate-50 opacity-60 cursor-not-allowed'
+                        : checked
+                        ? 'bg-emerald-50/60 cursor-pointer'
+                        : 'hover:bg-slate-50 cursor-pointer'
+                    }`}
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      <input
+                        type="checkbox"
+                        disabled={!r.hasValidEmail}
+                        checked={checked}
+                        onChange={() => toggleSelectKey(r.recipientKey)}
+                        className="w-4 h-4 accent-emerald-600 shrink-0"
+                      />
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <strong className="text-slate-900">{r.customerName}</strong>
+                          <span className="text-[10px] font-bold bg-slate-100 text-slate-600 px-1.5 py-0.5 rounded">
+                            {r.orderNumber}
+                          </span>
+                          <span className="text-[10px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-200 px-1.5 py-0.5 rounded">
+                            {r.programLabel}
+                          </span>
+                        </div>
+                        <span className="text-[11px] text-slate-500 block truncate">
+                          {r.hasValidEmail ? r.email : 'E-posta adresi kayıtlı değil'}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="shrink-0">
+                      {!r.hasValidEmail ? (
+                        <span className="inline-flex items-center gap-1 bg-red-50 text-red-700 border border-red-200 text-[10px] font-bold px-2 py-0.5 rounded-full">
+                          <AlertCircle className="w-3 h-3" /> E-Posta Yok
+                        </span>
+                      ) : r.alreadySent ? (
+                        <span className="inline-flex items-center gap-1 bg-emerald-100 text-emerald-800 text-[10px] font-extrabold px-2.5 py-0.5 rounded-full">
+                          <CheckCircle2 className="w-3 h-3" />
+                          Gönderildi ({formatSentTimeTR(r.sentAt)})
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1 bg-amber-100 text-amber-900 border border-amber-300 text-[10px] font-extrabold px-2.5 py-0.5 rounded-full">
+                          <Clock className="w-3 h-3" />
+                          Gönderilmedi (Yeni)
+                        </span>
+                      )}
+                    </div>
+                  </label>
+                )
+              })}
+
+              {filteredPickerRecipients.length === 0 && (
+                <div className="p-8 text-center text-xs text-slate-400">
+                  Bu filtrede eşleşen aktif üye bulunmuyor.
+                </div>
+              )}
+            </div>
+
+            <div className="flex items-center justify-end gap-2.5 pt-2 border-t border-slate-200">
+              <button
+                type="button"
+                onClick={() => setPickerOpen(false)}
+                className="px-4 py-2.5 rounded-xl border border-slate-300 text-xs font-bold cursor-pointer"
+              >
+                Vazgeç
+              </button>
+              <button
+                type="button"
+                disabled={Boolean(sendingAction) || selectedKeys.length === 0}
+                onClick={() =>
+                  executeSendEmails({
+                    mode: 'selected',
+                    programKey: pickerProgram === 'all' ? null : pickerProgram,
+                    selectedKeys,
+                    actionTag: 'selected_send',
+                    confirmMsg: `Seçtiğiniz ${selectedKeys.length} üyeye haftalık menü e-postasını göndermek istiyor musunuz?`,
+                  })
+                }
+                className="bg-emerald-600 hover:bg-emerald-700 disabled:opacity-45 text-white text-xs font-extrabold px-5 py-2.5 rounded-xl inline-flex items-center gap-2 cursor-pointer transition"
+              >
+                <Send className="w-4 h-4" />
+                {sendingAction === 'selected_send'
+                  ? 'Gönderiliyor...'
+                  : `Seçili ${selectedKeys.length} Üyeye Mail Gönder`}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   )
 }
