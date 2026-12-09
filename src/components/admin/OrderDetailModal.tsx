@@ -57,6 +57,7 @@ export default function OrderDetailModal({
 }: Props) {
   const [status, setStatus] = useState(order.status || 'active')
   const [paymentStatus, setPaymentStatus] = useState(order.payment_status || 'paid')
+  const [grandTotal, setGrandTotal] = useState(String(order.grand_total ?? 0))
   const [balanceDue, setBalanceDue] = useState(String(order.balance_due ?? 0))
   const [savingStatus, setSavingStatus] = useState(false)
 
@@ -110,12 +111,13 @@ export default function OrderDetailModal({
             orderId: order.id,
             status,
             payment_status: paymentStatus,
-            balance_due: Number(balanceDue) || 0,
+            grand_total: Number(String(grandTotal).replace(',', '.')) || 0,
+            balance_due: Number(String(balanceDue).replace(',', '.')) || 0,
           },
         }),
       })
       if (res.ok) {
-        alert('Sipariş durumu ve bakiye güncellendi!')
+        alert('Sipariş durumu, tutar ve bakiye güncellendi!')
         onRefresh()
       } else {
         alert('Güncelleme başarısız.')
@@ -186,8 +188,8 @@ export default function OrderDetailModal({
           </button>
         </div>
 
-        {/* DURUM & ÖDEME GÜNCELLEME */}
-        <div className="bg-slate-50 border border-slate-200 rounded-2xl p-4 grid grid-cols-1 sm:grid-cols-4 gap-3 items-end">
+        {/* DURUM, TUTAR & ÖDEME GÜNCELLEME */}
+        <div className="bg-slate-50 border border-slate-200 rounded-2xl p-4 grid grid-cols-1 sm:grid-cols-5 gap-3 items-end">
           <div>
             <label className="block text-[11px] font-bold text-slate-600 mb-1">Sipariş Durumu</label>
             <select
@@ -223,9 +225,23 @@ export default function OrderDetailModal({
           </div>
 
           <div>
+            <label className="block text-[11px] font-bold text-emerald-700 mb-1">
+              Sipariş Toplamı (TL)
+            </label>
+            <input
+              type="number"
+              step="0.01"
+              value={grandTotal}
+              onChange={(e) => setGrandTotal(e.target.value)}
+              className="w-full border border-emerald-300 bg-white rounded-xl px-3 py-2 text-xs font-extrabold text-emerald-800"
+            />
+          </div>
+
+          <div>
             <label className="block text-[11px] font-bold text-red-700 mb-1">Kalan Bakiye (TL)</label>
             <input
               type="number"
+              step="0.01"
               value={balanceDue}
               onChange={(e) => setBalanceDue(e.target.value)}
               className="w-full border border-red-300 bg-white rounded-xl px-3 py-2 text-xs font-extrabold text-red-800"
@@ -239,7 +255,7 @@ export default function OrderDetailModal({
             className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-2.5 px-4 rounded-xl text-xs inline-flex items-center justify-center gap-1.5 cursor-pointer"
           >
             <Save className="w-4 h-4" />
-            {savingStatus ? 'Kaydediliyor...' : 'Durumu Kaydet'}
+            {savingStatus ? 'Kaydediliyor...' : 'Kaydet'}
           </button>
         </div>
 
@@ -358,7 +374,7 @@ export default function OrderDetailModal({
           <div className="text-right">
             <span className="text-slate-500 block">Sipariş Toplamı ({order.payment_method?.toUpperCase()})</span>
             <strong className="text-xl font-black text-emerald-700">
-              {formatTRY(order.grand_total)}
+              {formatTRY(Number(String(grandTotal).replace(',', '.')) || order.grand_total)}
             </strong>
           </div>
         </div>

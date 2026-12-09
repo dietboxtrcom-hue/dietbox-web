@@ -126,28 +126,28 @@ function getProductionGroupRank(shortPkg: string, rawTitle: string): number {
   }
   // 4: Zayıflama ve Dengeli
   if (s.includes('zayıflama') || s.includes('zayiflama')) return 4
-  // 5: Hamile / Emziren Anne
-  if (s.includes('hamile') || s.includes('emziren')) return 5
-  // 6: 21 Günlük
-  if (is21) return 6
-  // 7: Ofis
-  if (isOfis) return 7
-  // 8: Özel
-  if (s.includes('özel menü') || s.includes('ozel menu') || shortPkg.toLocaleLowerCase('tr-TR').startsWith('özel')) return 8
-  // 9: Aralıklı Oruç
-  if (isFasting) return 9
-  // 10: Sporcu
-  if (s.includes('sporcu')) return 10
-  // 11: Ketojenik
-  if (s.includes('ketojenik') || s.includes('keto')) return 11
-  // 12: 3, 5, 7 günlük katı sıvı detoks
-  if (s.includes('katı') || s.includes('kati')) return 12
-  // 13: Bahar detoksu (ve Yaz/Hafifleme)
-  if (s.includes('bahar') || s.includes('yaz detoks') || s.includes('hafifleme')) return 13
-  // 14: Sıvı detoks / Juice / Çorba Detoks
-  if (s.includes('sıvı detoks') || s.includes('sivi detoks') || s.includes('juice') || s.includes('çorba detoks') || s.includes('corba detoks')) return 14
-  // 15: Protein+
-  if (s.includes('protein+')) return 15
+  // 5: Protein+ (Zayıflama paketinin hemen altında)
+  if (s.includes('protein+')) return 5
+  // 6: Hamile / Emziren Anne
+  if (s.includes('hamile') || s.includes('emziren')) return 6
+  // 7: 21 Günlük
+  if (is21) return 7
+  // 8: Ofis
+  if (isOfis) return 8
+  // 9: Özel
+  if (s.includes('özel menü') || s.includes('ozel menu') || shortPkg.toLocaleLowerCase('tr-TR').startsWith('özel')) return 9
+  // 10: Aralıklı Oruç
+  if (isFasting) return 10
+  // 11: Sporcu
+  if (s.includes('sporcu')) return 11
+  // 12: Ketojenik
+  if (s.includes('ketojenik') || s.includes('keto')) return 12
+  // 13: 3, 5, 7 günlük katı sıvı detoks
+  if (s.includes('katı') || s.includes('kati')) return 13
+  // 14: Bahar detoksu (ve Yaz/Hafifleme)
+  if (s.includes('bahar') || s.includes('yaz detoks') || s.includes('hafifleme')) return 14
+  // 15: Sıvı detoks / Juice / Çorba Detoks
+  if (s.includes('sıvı detoks') || s.includes('sivi detoks') || s.includes('juice') || s.includes('çorba detoks') || s.includes('corba detoks')) return 15
   // 16: Fit Kavanoz, Tatlı, Shot, Salata, Kahvaltı vb. yeni eklenen diğer paketler (En Altta)
   return 16
 }
@@ -156,6 +156,12 @@ function extractCalorieNumber(order: any): number {
   const combined = `${order?.dietitian_note || ''} ${order?.package_title || ''}`
   const match = combined.match(/\b(1000|1100|1200|1300|1400|1500|1600|1700|1800|2000|2200|2500|3000)\b/)
   return match ? Number(match[1]) : 9999
+}
+function getSensitivitySortRank(order: any): number {
+  const text = `${order?.package_title || ''} ${order?.special_ops_note || ''} ${order?.order_note || ''}`.toLocaleLowerCase('tr-TR')
+  if (text.includes('süt ürünsüz') || text.includes('sut urunsuz')) return 0
+  if (text.includes('laktozsuz')) return 1
+  return 2
 }
 
 function is21DayDetoxPackage(order: any): boolean {
@@ -505,6 +511,11 @@ export async function exportStyledDispatchExcel(
 
     const pkgCmp = shortA.localeCompare(shortB, 'tr')
     if (pkgCmp !== 0) return pkgCmp
+
+    // Aynı paket içinde Süt Ürünsüz ve Laktozsuz olanlar en üste gelsin
+    const sensA = getSensitivitySortRank(ordA)
+    const sensB = getSensitivitySortRank(ordB)
+    if (sensA !== sensB) return sensA - sensB
 
     // 21 Günlük paketlerde 1. Hafta -> 2. Hafta -> 3. Hafta -> Juice
     const phaseA = get21DayPhaseInfo(a, selectedDate).rank

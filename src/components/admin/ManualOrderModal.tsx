@@ -3,7 +3,7 @@
 
 import { useEffect, useMemo, useState } from 'react'
 import { format } from 'date-fns'
-import { X, Save, UserCheck, MessageSquarePlus } from 'lucide-react'
+import { X, Save, UserCheck, MessageSquarePlus, SlidersHorizontal } from 'lucide-react'
 
 interface Props {
   packages: any[]
@@ -25,6 +25,19 @@ const WEEKDAY_OPTIONS = [
   { day: 6, label: 'Cmt' },
 ]
 
+const DIET_SENSITIVITY_OPTIONS = [
+  { key: 'lactose_free', label: 'Laktozsuz', dailyDelta: 100 },
+  { key: 'dairy_free', label: 'Süt Ürünsüz', dailyDelta: 130 },
+  { key: 'gluten_free', label: 'Glutensiz', dailyDelta: 100 },
+] as const
+
+const MEAL_REMOVAL_OPTIONS = [
+  { key: 'no_breakfast', label: 'Kahvaltısız', dailyDelta: -80 },
+  { key: 'no_lunch', label: 'Öğlensiz', dailyDelta: -100 },
+  { key: 'no_dinner', label: 'Akşamsız', dailyDelta: -100 },
+  { key: 'no_snack', label: 'Ara Öğünsüz', dailyDelta: 0 },
+] as const
+
 function extractDefaultPackageInfo(pkg: any): {
   tiers: { days: number; label: string; total_price: number }[]
   defaultDays: number
@@ -36,11 +49,13 @@ function extractDefaultPackageInfo(pkg: any): {
 
   const rawTiers = Array.isArray(pkg.custom_duration_prices) ? pkg.custom_duration_prices : []
   if (rawTiers.length > 0) {
-    const tiers = rawTiers.map((t: any) => ({
-      days: Number(t.days) || 1,
-      label: t.label || `${t.days} Günlük`,
-      total_price: Number(t.total_price) || 0,
-    }))
+    const tiers = rawTiers
+      .map((t: any) => ({
+        days: Number(t.days) || 1,
+        label: t.label || `${t.days} Günlük`,
+        total_price: Number(t.total_price) || 0,
+      }))
+      .sort((a: any, b: any) => a.days - b.days)
     const chosen = tiers[0]
     return {
       tiers,
@@ -57,6 +72,40 @@ function extractDefaultPackageInfo(pkg: any): {
     defaultDays: fallbackDays,
     defaultPrice: basePrice > 0 ? basePrice * fallbackDays : 0,
   }
+}
+
+function calculateManualTotal(
+  pkg: any,
+  days: number,
+  sensitivities: string[],
+  removals: string[]
+): number {
+  if (!pkg) return 0
+  const safeDays = Math.max(1, Number(days) || 1)
+  const info = extractDefaultPackageInfo(pkg)
+
+  let baseTotal = 0
+  const exactTier = info.tiers.find((t) => t.days === safeDays)
+  if (exactTier) {
+    baseTotal = exactTier.total_price
+  } else {
+    const dailyUnit =
+      Number(pkg.daily_base_price || 0) ||
+      (info.tiers[0]
+        ? Math.round(info.tiers[0].total_price / Math.max(1, info.tiers[0].days))
+        : 0)
+    baseTotal = dailyUnit * safeDays
+  }
+
+  let dailyDelta = 0
+  DIET_SENSITIVITY_OPTIONS.forEach((opt) => {
+    if (sensitivities.includes(opt.key)) dailyDelta += opt.dailyDelta
+  })
+  MEAL_REMOVAL_OPTIONS.forEach((opt) => {
+    if (removals.includes(opt.key)) dailyDelta += opt.dailyDelta
+  })
+
+  return Math.max(0, baseTotal + dailyDelta * safeDays)
 }
 
 export default function ManualOrderModal({
@@ -89,10 +138,14 @@ export default function ManualOrderModal({
   const [packageId, setPackageId] = useState<string>(
     initialPkg ? String(initialPkg.id) : CUSTOM_MENU_VALUE
   )
-  const [durationDays, setDurationDays] = useState<number>(initialPkgInfo.defaultDays)
+  const [durationInput, setDurationInput] = useState<string>(String(initialPkgInfo.defaultDays))
   const [startDate, setStartDate] = useState<string>(format(new Date(), 'yyyy-MM-dd'))
   const [deliveryScheduleType, setDeliveryScheduleType] = useState<string>('every_day_sat_double')
   const [excludedWeekdays, setExcludedWeekdays] = useState<number[]>([])
+
+  // Beslenme Hassasiyeti & Öğün Çıkartma Özelleştirmeleri
+  const [selectedSensitivities, setSelectedSensitivities] = useState<string[]>([])
+  const [selectedRemovals, setSelectedRemovals] = useState<string[]>([])
 
   // Diyetisyen, Operasyon & Ödeme
   const [dietitianNote, setDietitianNote] = useState('')
@@ -103,6 +156,7 @@ export default function ManualOrderModal({
   const [paymentMethod, setPaymentMethod] = useState<string>('eft')
 
   const isCustomMenu = packageId === CUSTOM_MENU_VALUE
+  const parsedDurationDays = Math.max(1, parseInt(durationInput, 10) || 1)
 
   const selectedPkg = useMemo(
     () =>
@@ -128,6 +182,17 @@ export default function ManualOrderModal({
     }
   }, [filteredNeighborhoods, neighborhoodId])
 
+  const selectedCustomLabels = useMemo(() => {
+    const labels: string[] = []
+    DIET_SENSITIVITY_OPTIONS.forEach((opt) => {
+      if (selectedSensitivities.includes(opt.key)) labels.push(opt.label)
+    })
+    MEAL_REMOVAL_OPTIONS.forEach((opt) => {
+      if (selectedRemovals.includes(opt.key)) labels.push(opt.label)
+    })
+    return labels
+  }, [selectedSensitivities, selectedRemovals])
+
   // Paket değiştiğinde gün sayısını ve toplam fiyatı otomatik güncelle
   const handlePackageChange = (nextPkgId: string) => {
     setPackageId(nextPkgId)
@@ -137,38 +202,69 @@ export default function ManualOrderModal({
     }
     const nextPkg = packages.find((p) => String(p.id) === nextPkgId)
     const info = extractDefaultPackageInfo(nextPkg)
-    setDurationDays(info.defaultDays)
-    setGrandTotal(String(info.defaultPrice))
+    setDurationInput(String(info.defaultDays))
+    setGrandTotal(
+      String(
+        calculateManualTotal(nextPkg, info.defaultDays, selectedSensitivities, selectedRemovals)
+      )
+    )
   }
 
   // Hazır periyot butonuna tıklanınca gün + tutarı otomatik doldur
   const handleSelectTier = (tier: { days: number; total_price: number }) => {
-    setDurationDays(tier.days)
-    setGrandTotal(String(tier.total_price))
+    setDurationInput(String(tier.days))
+    if (!isCustomMenu && selectedPkg) {
+      setGrandTotal(
+        String(
+          calculateManualTotal(selectedPkg, tier.days, selectedSensitivities, selectedRemovals)
+        )
+      )
+    } else {
+      setGrandTotal(String(tier.total_price))
+    }
   }
 
-  // Gün sayısı elle değiştirildiğinde ilgili periyodu bul veya günlük fiyattan hesapla
-  const handleDurationChange = (nextDays: number) => {
-    const safeDays = Math.max(1, Number(nextDays) || 1)
-    setDurationDays(safeDays)
-    if (isCustomMenu || !selectedPkg) return
+  // Gün sayısı sınırsız ve serbest şekilde değiştirildiğinde tutarı güncelle
+  const handleDurationInputChange = (rawVal: string) => {
+    const cleaned = rawVal.replace(/[^\d]/g, '')
+    setDurationInput(cleaned)
 
-    const exactTier = selectedPkgInfo.tiers.find((t) => t.days === safeDays)
-    if (exactTier) {
-      setGrandTotal(String(exactTier.total_price))
-      return
+    const num = parseInt(cleaned, 10)
+    if (!num || num < 1 || isCustomMenu || !selectedPkg) return
+
+    setGrandTotal(
+      String(calculateManualTotal(selectedPkg, num, selectedSensitivities, selectedRemovals))
+    )
+  }
+
+  const toggleSensitivity = (key: string) => {
+    let next: string[]
+    if (selectedSensitivities.includes(key)) {
+      next = selectedSensitivities.filter((k) => k !== key)
+    } else {
+      // Laktozsuz ve Süt Ürünsüz birbirini dışlar; Glutensiz ikisiyle de birlikte seçilebilir
+      next = [...selectedSensitivities]
+      if (key === 'lactose_free') next = next.filter((k) => k !== 'dairy_free')
+      if (key === 'dairy_free') next = next.filter((k) => k !== 'lactose_free')
+      next.push(key)
     }
+    setSelectedSensitivities(next)
+    if (!isCustomMenu && selectedPkg) {
+      setGrandTotal(
+        String(calculateManualTotal(selectedPkg, parsedDurationDays, next, selectedRemovals))
+      )
+    }
+  }
 
-    const dailyUnit =
-      Number(selectedPkg.daily_base_price || 0) ||
-      (selectedPkgInfo.tiers[0]
-        ? Math.round(
-            selectedPkgInfo.tiers[0].total_price / Math.max(1, selectedPkgInfo.tiers[0].days)
-          )
-        : 0)
-
-    if (dailyUnit > 0) {
-      setGrandTotal(String(dailyUnit * safeDays))
+  const toggleMealRemoval = (key: string) => {
+    const next = selectedRemovals.includes(key)
+      ? selectedRemovals.filter((k) => k !== key)
+      : [...selectedRemovals, key]
+    setSelectedRemovals(next)
+    if (!isCustomMenu && selectedPkg) {
+      setGrandTotal(
+        String(calculateManualTotal(selectedPkg, parsedDurationDays, selectedSensitivities, next))
+      )
     }
   }
 
@@ -226,9 +322,24 @@ export default function ManualOrderModal({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
+    const finalDays = parseInt(durationInput, 10)
+    if (!finalDays || finalDays < 1) {
+      alert('Lütfen geçerli bir gün sayısı girin (en az 1 gün).')
+      return
+    }
+
     const selDist = districts.find((d) => d.id === districtId)
     const selNeigh =
       filteredNeighborhoods.find((n) => n.id === neighborhoodId) || filteredNeighborhoods[0]
+
+    const baseTitle = isCustomMenu
+      ? 'Özel Menü'
+      : selectedPkg
+      ? selectedPkg.title
+      : 'Özel Menü'
+    const customSuffix =
+      selectedCustomLabels.length > 0 ? ` [${selectedCustomLabels.join(' • ')}]` : ''
+    const finalPackageTitle = `${baseTitle}${customSuffix}`
 
     setSaving(true)
     try {
@@ -248,17 +359,13 @@ export default function ManualOrderModal({
             fullAddress,
             courierNote,
             packageId: isCustomMenu ? null : selectedPkg?.id || null,
-            packageTitle: isCustomMenu
-              ? 'Özel Menü'
-              : selectedPkg
-              ? selectedPkg.title
-              : 'Özel Menü',
-            durationDays,
+            packageTitle: finalPackageTitle,
+            durationDays: finalDays,
             deliveryScheduleType,
             excludedWeekdays,
             startDate,
-            grandTotal: Number(grandTotal) || 0,
-            balanceDue: Number(balanceDue) || 0,
+            grandTotal: Number(String(grandTotal).replace(',', '.')) || 0,
+            balanceDue: Number(String(balanceDue).replace(',', '.')) || 0,
             paymentMethod,
             heightCm,
             weightKg,
@@ -449,7 +556,7 @@ export default function ManualOrderModal({
               </label>
               <input
                 type="text"
-                placeholder="Örn: Zile basmayın, güvenliğe bırakın..."
+                placeholder="Örn: Zile basmayın, güvenliğe bırakın, en geç 08:30..."
                 value={courierNote}
                 onChange={(e) => setCourierNote(e.target.value)}
                 className="w-full border border-sky-200 bg-white rounded-xl px-3 py-2 text-xs"
@@ -458,10 +565,10 @@ export default function ManualOrderModal({
           </div>
         </div>
 
-        {/* 2. PAKET, TAKVİM VE HARİÇ GÜNLER */}
+        {/* 2. PAKET, TAKVİM, ÖZELLEŞTİRME VE HARİÇ GÜNLER */}
         <div className="bg-emerald-50/50 border border-emerald-200 rounded-2xl p-4 space-y-3">
           <span className="text-xs font-extrabold text-emerald-950 uppercase block">
-            2. Paket &amp; Teslimat Takvimi
+            2. Paket, Özelleştirme &amp; Teslimat Takvimi
           </span>
 
           <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
@@ -483,15 +590,15 @@ export default function ManualOrderModal({
 
             <div>
               <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                Gün Sayısı * {isCustomMenu ? '(Manuel)' : '(Otomatik)'}
+                Gün Sayısı * (Serbest / Sınırsız)
               </label>
               <input
-                type="number"
-                min={1}
-                max={90}
+                type="text"
+                inputMode="numeric"
                 required
-                value={durationDays}
-                onChange={(e) => handleDurationChange(Number(e.target.value))}
+                placeholder="Örn: 2, 7, 14, 45..."
+                value={durationInput}
+                onChange={(e) => handleDurationInputChange(e.target.value)}
                 className="w-full border border-emerald-400 bg-white rounded-xl px-3 py-2 text-xs font-extrabold text-emerald-900"
               />
             </div>
@@ -516,14 +623,14 @@ export default function ManualOrderModal({
             )}
 
             {/* Paketin tanımlı periyotları varsa hızlı seçim butonları */}
-            {!isCustomMenu && selectedPkgInfo.tiers.length > 1 && (
+            {!isCustomMenu && selectedPkgInfo.tiers.length > 0 && (
               <div className="sm:col-span-4 space-y-1">
                 <span className="block text-[11px] font-bold text-emerald-900">
-                  Bu Paketin Tanımlı Süreleri (Tıklayınca gün ve tutar otomatik dolar):
+                  Hızlı Süre Seçimi (İsterseniz yukarıdan herhangi bir gün sayısını elle yazabilirsiniz):
                 </span>
                 <div className="flex flex-wrap gap-1.5">
                   {selectedPkgInfo.tiers.map((t, idx) => {
-                    const active = durationDays === t.days
+                    const active = durationInput === String(t.days)
                     return (
                       <button
                         key={idx}
@@ -542,6 +649,77 @@ export default function ManualOrderModal({
                 </div>
               </div>
             )}
+
+            {/* BESLENME HASSASİYETİ & ÖĞÜN ÇIKARTMA */}
+            <div className="sm:col-span-4 bg-white border border-emerald-200 rounded-xl p-3 space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5 text-[11px] font-extrabold text-emerald-950">
+                  <SlidersHorizontal className="w-3.5 h-3.5 text-emerald-600" />
+                  Paket Özelleştirme (İsteğe Bağlı — Üretim Excel&apos;ine Otomatik Yansır)
+                </span>
+                {selectedCustomLabels.length > 0 && (
+                  <span className="text-[10.5px] font-extrabold bg-emerald-100 text-emerald-900 px-2.5 py-0.5 rounded-full">
+                    Seçili: {selectedCustomLabels.join(' • ')}
+                  </span>
+                )}
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                <div className="space-y-1">
+                  <span className="block text-[10.5px] font-bold text-slate-500">
+                    Beslenme Hassasiyeti
+                  </span>
+                  <div className="flex flex-wrap gap-1.5">
+                    {DIET_SENSITIVITY_OPTIONS.map((opt) => {
+                      const active = selectedSensitivities.includes(opt.key)
+                      return (
+                        <button
+                          key={opt.key}
+                          type="button"
+                          onClick={() => toggleSensitivity(opt.key)}
+                          className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold border cursor-pointer transition ${
+                            active
+                              ? 'bg-emerald-600 text-white border-emerald-600'
+                              : 'bg-slate-50 text-slate-700 border-slate-200 hover:border-emerald-400'
+                          }`}
+                        >
+                          {opt.label}{' '}
+                          <span className="opacity-75 text-[10px]">(+{opt.dailyDelta}₺/g)</span>
+                        </button>
+                      )
+                    })}
+                  </div>
+                </div>
+
+                <div className="space-y-1">
+                  <span className="block text-[10.5px] font-bold text-slate-500">
+                    Öğün Çıkartma Tercihi
+                  </span>
+                  <div className="flex flex-wrap gap-1.5">
+                    {MEAL_REMOVAL_OPTIONS.map((opt) => {
+                      const active = selectedRemovals.includes(opt.key)
+                      return (
+                        <button
+                          key={opt.key}
+                          type="button"
+                          onClick={() => toggleMealRemoval(opt.key)}
+                          className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold border cursor-pointer transition ${
+                            active
+                              ? 'bg-amber-500 text-white border-amber-500'
+                              : 'bg-slate-50 text-slate-700 border-slate-200 hover:border-amber-400'
+                          }`}
+                        >
+                          {opt.label}
+                          {opt.dailyDelta < 0 && (
+                            <span className="opacity-80 text-[10px]"> ({opt.dailyDelta}₺/g)</span>
+                          )}
+                        </button>
+                      )
+                    })}
+                  </div>
+                </div>
+              </div>
+            </div>
 
             <div className="sm:col-span-2">
               <label className="block text-[11px] font-bold text-slate-700 mb-1">
@@ -632,6 +810,7 @@ export default function ManualOrderModal({
             </label>
             <input
               type="number"
+              step="0.01"
               value={grandTotal}
               onChange={(e) => setGrandTotal(e.target.value)}
               className="w-full border border-slate-300 rounded-xl px-3 py-2 text-xs font-bold"
@@ -644,6 +823,7 @@ export default function ManualOrderModal({
             </label>
             <input
               type="number"
+              step="0.01"
               value={balanceDue}
               onChange={(e) => setBalanceDue(e.target.value)}
               className="w-full border border-red-300 bg-red-50/40 rounded-xl px-3 py-2 text-xs font-extrabold text-red-800"

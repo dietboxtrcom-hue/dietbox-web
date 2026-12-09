@@ -5,7 +5,7 @@ import { useEffect, useState, useMemo } from 'react'
 import Link from 'next/link'
 import { addDays, format, differenceInCalendarDays, isSaturday, parseISO } from 'date-fns'
 import { tr } from 'date-fns/locale'
-import { getFreezeEligibility, getIstanbulNow } from '@/lib/calendar-engine'
+import { getIstanbulNow } from '@/lib/calendar-engine'
 import { createClient } from '@/lib/supabase/client'
 import { formatTRY } from '@/lib/pricing-engine'
 import { exportStyledDispatchExcel } from '@/lib/dispatch-excel'
@@ -628,7 +628,12 @@ export default function AdminDashboardPage() {
   }, [filteredAndSortedOrders, orderPage, orderPageSize])
 
   const stats = useMemo(() => {
-    const totalRevenue = nonArchivedOrders.reduce((s, o) => s + Number(o.grand_total || 0), 0)
+    const validRevenueOrders = nonArchivedOrders.filter(
+      (o) =>
+        o.status !== 'cancelled' &&
+        !(o.payment_method === 'paytr' && (o.status === 'pending_payment' || o.payment_status === 'failed'))
+    )
+    const totalRevenue = validRevenueOrders.reduce((s, o) => s + Number(o.grand_total || 0), 0)
     const activeOrdersCount = nonArchivedOrders.filter((o) => o.status === 'active').length
     const todayPackages = dailyDispatchList.reduce((s, d) => s + Number(d.package_quantity || 1), 0)
 
@@ -640,7 +645,7 @@ export default function AdminDashboardPage() {
     })
 
     const customerMap = new Map<string, any>()
-    nonArchivedOrders.forEach((o) => {
+    validRevenueOrders.forEach((o) => {
       const key = (o.customer_email || o.customer_phone || o.customer_name || '').toLowerCase()
       if (!key) return
       if (!customerMap.has(key)) {
@@ -871,12 +876,12 @@ export default function AdminDashboardPage() {
     { id: 'orders', label: 'Siparişler & Dondurma', icon: ShoppingBag, badge: nonArchivedOrders.length },
     { id: 'member_board', label: 'Üye Takip Panosu', icon: ClipboardList, badge: stats.activeOrdersCount },
     { id: 'dispatch', label: 'Günlük Sevkiyat & Excel', icon: Truck, badge: dailyDispatchList.length },
+    { id: 'weekly_menus', label: 'Haftalık Menüler (Word)', icon: FileText },
     { id: 'calendar', label: 'Tatil & Kota Kapatma', icon: CalendarOff },
     { id: 'locations', label: 'İl / İlçe / Mahalle Lojistik', icon: MapPin, badge: neighborhoods.length },
     { id: 'products', label: 'Ürünler & Paket Fiyatları', icon: Package, badge: packages.length },
     { id: 'addons', label: 'Ek Ürünler (Add-ons)', icon: PlusCircle },
     { id: 'coupons', label: 'Kupon Kodları', icon: Tag },
-    { id: 'weekly_menus', label: 'Haftalık Menüler (Word)', icon: FileText },
     { id: 'customers', label: 'Müşteriler & Mesajlar', icon: Users, badge: stats.customers.length },
     { id: 'logs', label: 'Aktivite & Gezinme Logları', icon: Activity, badge: activityLogs.length },
     { id: 'sliders', label: 'Anasayfa Slider (Resim/Video)', icon: Images, badge: sliders.length },
@@ -1250,7 +1255,7 @@ export default function AdminDashboardPage() {
                   </button>
                   <button
                     type="button"
-                    onClick={() => printDispatchLabels80x80(dailyDispatchList, selectedDate)}
+                    onClick={() => printDispatchLabels80x80(dailyDispatchList, selectedDate, fetchAllData)}
                     disabled={dailyDispatchList.length === 0}
                     className="bg-amber-500 hover:bg-amber-600 disabled:opacity-50 text-white text-xs font-bold px-4 py-2.5 rounded-xl flex items-center gap-2 cursor-pointer"
                   >
@@ -1687,7 +1692,7 @@ export default function AdminDashboardPage() {
                   { key: 'active', label: `Aktif (${orderStatusCounts.active})` },
                   {
                     key: 'pending_payment',
-                    label: `Havale Bekliyor (${orderStatusCounts.pending_payment})`,
+                    label: `Ödeme / Havale Bekliyor (${orderStatusCounts.pending_payment})`,
                   },
                   { key: 'completed', label: `Tamamlandı (${orderStatusCounts.completed})` },
                   { key: 'cancelled', label: `İptal (${orderStatusCounts.cancelled})` },

@@ -151,6 +151,9 @@ function isFixedCaloriePackage(order: any): boolean {
 function isSpecialTabOrder(o: any): boolean {
   if (o.status !== 'active') return false
   if (String(o.order_number || '').startsWith('WP-BAK-')) return false
+  // Paketi bitmiş (bitiş tarihi geçmiş ve kalan günü 0 olan) üyeleri Juice/Telafi/Özel sekmesinden gizle
+  if (Number(o.daysUntilEnd ?? 0) < 0 && Number(o.remainingDays ?? 0) <= 0) return false
+
   if (Array.isArray(o.excluded_weekdays) && o.excluded_weekdays.length > 0) return true
   if (o.temp_address_changes && Object.keys(o.temp_address_changes).length > 0) return true
 
@@ -217,15 +220,25 @@ export default function MemberTrackingBoard({
 
       const dietitianSummary = extractDietitianAndCalorieNote(o)
       const isFixedCalorie = isFixedCaloriePackage(o)
-      const summaryLower = dietitianSummary.toLocaleLowerCase('tr-TR')
-      const hasCalorieNumber = /\b\d{3,4}\b/.test(summaryLower)
+      const normalizedSummary = normalizeSearchTR(dietitianSummary)
+      const normalizedDietitianNote = normalizeSearchTR(o.dietitian_note)
+      const normalizedTitle = normalizeSearchTR(o.package_title)
+
+      const hasCalorieNumber =
+        /\b(1000|1100|1200|1300|1400|1500|1600|1700|1800|2000|2200|2500|3000)\b/.test(
+          `${normalizedDietitianNote} ${normalizedSummary}`
+        )
+
       const isPendingDietitian =
         !hasCalorieNumber &&
-        (summaryLower.includes('diyetisyen') ||
-          summaryLower.includes('belirlesin') ||
-          summaryLower.includes('belirlenecek') ||
-          summaryLower.includes('seçsin') ||
-          summaryLower.includes('secsin'))
+        (normalizedSummary.includes('diyetisyen') ||
+          normalizedSummary.includes('belirlesin') ||
+          normalizedSummary.includes('belirlenecek') ||
+          normalizedSummary.includes('secsin') ||
+          normalizedDietitianNote.includes('diyetisyen') ||
+          normalizedDietitianNote.includes('belirlesin') ||
+          (!normalizedDietitianNote && normalizedTitle.includes('diyetisyen belirlesin')))
+
       const needsCalorie = !isFixedCalorie && (dietitianSummary === '-' || isPendingDietitian)
 
       return {
@@ -485,6 +498,8 @@ export default function MemberTrackingBoard({
       const pendingDates = showTempAddress && tempAddrText.trim() ? getTargetTempDates() : []
       const payload: Record<string, any> = {
         orderId: editingOrder.id,
+        customer_name: editingOrder.customer_name || '',
+        customer_phone: editingOrder.customer_phone || '',
         package_title: editingOrder.package_title || '',
         district_name: editingOrder.district_name || '',
         neighborhood_name: editingOrder.neighborhood_name || '',
@@ -1223,6 +1238,34 @@ export default function MemberTrackingBoard({
             )}
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">
+                  Üye Adı Soyadı
+                </label>
+                <input
+                  type="text"
+                  value={editingOrder.customer_name || ''}
+                  onChange={(e) =>
+                    setEditingOrder({ ...editingOrder, customer_name: e.target.value })
+                  }
+                  className="w-full border border-slate-300 rounded-xl px-3.5 py-2 text-xs font-bold"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">
+                  Telefon Numarası
+                </label>
+                <input
+                  type="text"
+                  value={editingOrder.customer_phone || ''}
+                  onChange={(e) =>
+                    setEditingOrder({ ...editingOrder, customer_phone: e.target.value })
+                  }
+                  className="w-full border border-slate-300 rounded-xl px-3.5 py-2 text-xs font-bold"
+                />
+              </div>
+
               <div className="sm:col-span-2">
                 <label className="block text-xs font-bold text-slate-700 mb-1">
                   Paket Adı (Değişirse Excel&apos;de Sarı Vurgulanır)

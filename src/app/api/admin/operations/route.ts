@@ -62,6 +62,15 @@ function buildScheduleWithExclusions(
   return { deliveries, estimatedEndDate }
 }
 
+function stripCalorieSuffixForCompare(title?: string | null): string {
+  return String(title || '')
+    .replace(/\s*-\s*diyetisyen\s+belirlesin/gi, '')
+    .replace(/\s*-\s*\d{3,4}\s*(kcal|kalori)?/gi, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .toLocaleLowerCase('tr-TR')
+}
+
 async function generateSequentialOrderNumber(supabase: ReturnType<typeof createAdminClient>) {
   let prefix = 'DB-'
   try {
@@ -210,10 +219,12 @@ export async function POST(request: Request) {
       })
     }
 
-    // 2. ÜYE TAKİP PANOSUNDAN HIZLI GÜNCELLEME
+    // 2. ÜYE TAKİP PANOSUNDAN & ETİKETTEN HIZLI GÜNCELLEME
     if (action === 'update_order_ops') {
       const {
         orderId,
+        customer_name,
+        customer_phone,
         package_title,
         full_address,
         district_name,
@@ -222,6 +233,7 @@ export async function POST(request: Request) {
         order_note,
         courier_note,
         special_ops_note,
+        grand_total,
         balance_due,
         status,
         payment_status,
@@ -237,7 +249,7 @@ export async function POST(request: Request) {
       const { data: existing } = await supabase
         .from('orders')
         .select(
-          'package_title, previous_package_title, full_address, district_name, neighborhood_name, dietitian_note, changed_fields, temp_address_changes, temp_address_notes'
+          'customer_name, customer_phone, package_title, previous_package_title, full_address, district_name, neighborhood_name, dietitian_note, changed_fields, temp_address_changes, temp_address_notes'
         )
         .eq('id', orderId)
         .single()
@@ -246,10 +258,25 @@ export async function POST(request: Request) {
       const nextChanged: Record<string, string> = { ...(existing?.changed_fields || {}) }
       const updateFields: Record<string, any> = {}
 
+      if (customer_name !== undefined && String(customer_name).trim()) {
+        updateFields.customer_name = String(customer_name).trim()
+      }
+
+      if (customer_phone !== undefined && String(customer_phone).trim()) {
+        updateFields.customer_phone = String(customer_phone).trim()
+      }
+
       if (package_title !== undefined) {
         const val = String(package_title).trim()
         updateFields.package_title = val
-        if (existing && val && val !== String(existing.package_title || '').trim()) {
+        const prevTitle = String(existing?.package_title || '').trim()
+        const isRealPackageChange =
+          existing &&
+          val &&
+          val !== prevTitle &&
+          stripCalorieSuffixForCompare(val) !== stripCalorieSuffixForCompare(prevTitle)
+
+        if (isRealPackageChange) {
           updateFields.previous_package_title = existing.package_title
           nextChanged.package = todayStr
         }
@@ -258,9 +285,16 @@ export async function POST(request: Request) {
       if (dietitian_note !== undefined) {
         const val = String(dietitian_note).trim()
         updateFields.dietitian_note = val
-        if (existing && val !== String(existing.dietitian_note || '').trim()) {
+        const prevNote = String(existing?.dietitian_note || '').trim()
+        const prevTitle = String(existing?.package_title || '')
+        const wasPendingDietitian =
+          (!prevNote && /diyetisyen\s+belirlesin/i.test(prevTitle)) ||
+          /diyetisyen\s+belirlesin/i.test(prevNote)
+
+        if (existing && val !== prevNote && !wasPendingDietitian) {
           nextChanged.calorie = todayStr
         }
+
         const currentTitle = String(updateFields.package_title ?? existing?.package_title ?? '')
         if (val && /diyetisyen\s+belirlesin/i.test(currentTitle)) {
           updateFields.package_title = currentTitle.replace(/diyetisyen\s+belirlesin/gi, val)
@@ -319,6 +353,15 @@ export async function POST(request: Request) {
       if (courier_note !== undefined) updateFields.courier_note = String(courier_note).trim()
       if (special_ops_note !== undefined)
         updateFields.special_ops_note = String(special_ops_note).trim()
+
+      if (grand_total !== undefined) {
+        const gt = Number(grand_total)
+        if (!Number.isNaN(gt) && gt >= 0) {
+          updateFields.grand_total = gt
+          updateFields.package_subtotal = gt
+        }
+      }
+
       if (balance_due !== undefined) {
         const bal = Number(balance_due) || 0
         updateFields.balance_due = bal

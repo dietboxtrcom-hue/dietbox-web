@@ -368,6 +368,13 @@ export default function PackageConfigurator({
       })
     }
 
+    if (isSolidAndLiquidDetox) {
+      const allowed = list.filter((t) => [3, 5, 7].includes(t.days))
+      return (allowed.length > 0 ? allowed : list.filter((t) => t.days >= 3)).sort(
+        (a, b) => a.days - b.days
+      )
+    }
+    
     if (isJuicePackage) {
       const under3 = list.filter((t) => t.days >= 1 && t.days <= 3).sort((a, b) => a.days - b.days)
       const baseDaily =

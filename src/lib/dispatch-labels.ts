@@ -159,9 +159,6 @@ function triggerThermalPrint(labels: EditableLabel[]) {
       overflow: hidden;
     }
     .field-title {
-      font-weight: 800;
-    }
-    .field-title {
       font-size: 10.5pt;
       font-weight: 800;
       text-transform: uppercase;
@@ -227,13 +224,17 @@ function triggerThermalPrint(labels: EditableLabel[]) {
   }, 200)
 }
 
-export function printDispatchLabels80x80(dispatchList: any[], selectedDate: string) {
+export function printDispatchLabels80x80(
+  dispatchList: any[],
+  selectedDate: string,
+  onSaved?: () => void
+) {
   if (!dispatchList || dispatchList.length === 0) {
     alert('Seçili tarih için yazdırılacak sevkiyat bulunmuyor.')
     return
   }
 
-  let labels: EditableLabel[] = dispatchList.map((item, idx) => {
+  let labels: EditableLabel[] = dispatchList.flatMap((item, idx) => {
     const order = item.orders || {}
     const orderId = String(order.id || item.order_id || '')
     const name = String(order.customer_name || '-').trim()
@@ -255,9 +256,10 @@ export function printDispatchLabels80x80(dispatchList: any[], selectedDate: stri
       .join(' — ')
 
     const finalAddress = String(tempAddress || defaultAddress || '-').trim()
+    const qty = Math.max(1, Number(item.package_quantity || 1))
 
-    return {
-      uid: `lbl-${Date.now()}-${idx}`,
+    return Array.from({ length: qty }, (_, copyIdx) => ({
+      uid: `lbl-${Date.now()}-${idx}-${copyIdx}`,
       orderId,
       districtName,
       neighborhoodName,
@@ -270,7 +272,7 @@ export function printDispatchLabels80x80(dispatchList: any[], selectedDate: stri
       origAddress: finalAddress,
       origCourierNote: courierNote,
       origPhone: phone,
-    }
+    }))
   })
 
   const existingModal = document.getElementById('dietbox-label-editor-modal')
@@ -403,8 +405,12 @@ export function printDispatchLabels80x80(dispatchList: any[], selectedDate: stri
     renderCards()
     updateSaveButtonState(false)
 
+    if (successCount > 0 && typeof onSaved === 'function') {
+      onSaved()
+    }
+
     if (failCount === 0) {
-      alert(`${successCount} üyenin adres / kurye notu değişikliği kalıcı olarak kaydedildi!`)
+      alert(`${successCount} üyenin ad / adres / kurye notu değişikliği kalıcı olarak kaydedildi!`)
     } else {
       alert(`${successCount} kayıt güncellendi, ${failCount} kayıt güncellenemedi.`)
     }
