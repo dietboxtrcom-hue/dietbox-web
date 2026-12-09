@@ -34,6 +34,7 @@ import {
   Edit3,
   AlertCircle,
   X,
+  MessageSquare,
 } from 'lucide-react'
 
 function formatDateTR(dateStr?: string | null): string {
@@ -203,6 +204,17 @@ export default function CustomerAccountPage() {
   const [addrCourierNote, setAddrCourierNote] = useState<string>('')
   const [savingAddress, setSavingAddress] = useState(false)
 
+  const [dietboxMessages, setDietboxMessages] = useState<
+    {
+      id: string
+      source: 'order' | 'crm'
+      orderId?: string
+      content: string
+      createdBy: string
+      createdAt: string
+    }[]
+  >([])
+
   const [weeklyMenusByOrder, setWeeklyMenusByOrder] = useState<Record<string, any[]>>({})
   const [menuModalData, setMenuModalData] = useState<{
     orderNumber: string
@@ -210,6 +222,28 @@ export default function CustomerAccountPage() {
     menus: any[]
     activeIdx: number
   } | null>(null)
+
+  useEffect(() => {
+    const orderIds = orders.map((o) => o.id).filter(Boolean)
+    const email = String(profile.email || authUser?.email || '').trim()
+    const phone = String(profile.phone || '').trim()
+
+    if (orderIds.length === 0 && !email && !phone) {
+      setDietboxMessages([])
+      return
+    }
+
+    fetch('/api/account/messages', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ orderIds, email, phone }),
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (data?.messages) setDietboxMessages(data.messages)
+      })
+      .catch(() => {})
+  }, [orders, profile.email, profile.phone, authUser])
 
   useEffect(() => {
     const orderIds = orders.map((o) => o.id).filter(Boolean)
@@ -740,6 +774,49 @@ export default function CustomerAccountPage() {
             >
               Üye Girişi / Kayıt Ol
             </Link>
+          </div>
+        )}
+
+        {/* DietBox & Diyetisyen Mesajları */}
+        {dietboxMessages.length > 0 && (
+          <div className="bg-emerald-50/90 border border-emerald-200 rounded-3xl p-5 sm:p-6 space-y-3 shadow-xs">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-sm sm:text-base font-extrabold text-[#0d1f18] flex items-center gap-2">
+                <MessageSquare className="w-4 h-4 text-[#51a885]" />
+                DietBox &amp; Diyetisyen Bilgilendirme Notları ({dietboxMessages.length})
+              </h2>
+            </div>
+
+            <div className="space-y-2">
+              {dietboxMessages.map((msg) => {
+                const relatedOrder = msg.orderId
+                  ? orders.find((o) => o.id === msg.orderId)
+                  : null
+                return (
+                  <div
+                    key={msg.id}
+                    className="bg-white border border-emerald-200/80 rounded-2xl p-3.5 text-xs space-y-1"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-bold text-slate-500">
+                      <span className="text-[#51a885]">
+                        {msg.createdBy}
+                        {relatedOrder ? ` • ${relatedOrder.order_number}` : ''}
+                      </span>
+                      <span>
+                        {new Date(msg.createdAt).toLocaleString('tr-TR', {
+                          day: '2-digit',
+                          month: '2-digit',
+                          year: 'numeric',
+                          hour: '2-digit',
+                          minute: '2-digit',
+                        })}
+                      </span>
+                    </div>
+                    <p className="text-slate-800 leading-relaxed">{msg.content}</p>
+                  </div>
+                )
+              })}
+            </div>
           </div>
         )}
 

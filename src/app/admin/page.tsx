@@ -68,6 +68,8 @@ import {
   ChevronRight,
   Archive,
   ArchiveRestore,
+  Send,
+  MessageSquare,
 } from 'lucide-react'
 
 type AdminSection =
@@ -312,11 +314,17 @@ export default function AdminDashboardPage() {
   const [orderPageSize, setOrderPageSize] = useState(25)
 
   const [customerSearch, setCustomerSearch] = useState('')
-  const [customerSort, setCustomerSort] = useState<'spent_desc' | 'orders_desc' | 'name_asc'>(
-    'spent_desc'
-  )
+  const [customerFilter, setCustomerFilter] = useState<'all' | 'with_orders' | 'no_orders'>('all')
+  const [customerSort, setCustomerSort] = useState<
+    'spent_desc' | 'orders_desc' | 'newest_desc' | 'name_asc'
+  >('spent_desc')
   const [customerPage, setCustomerPage] = useState(1)
   const [customerPageSize, setCustomerPageSize] = useState(25)
+
+  const [customerMessages, setCustomerMessages] = useState<any[]>([])
+  const [custMsgType, setCustMsgType] = useState<'customer' | 'internal'>('customer')
+  const [custMsgContent, setCustMsgContent] = useState('')
+  const [savingCustMsg, setSavingCustMsg] = useState(false)
 
   const [selectedCityFilter, setSelectedCityFilter] = useState<number>(1)
   const [selectedDistrictFilter, setSelectedDistrictFilter] = useState<number>(1)
@@ -403,7 +411,37 @@ export default function AdminDashboardPage() {
 
   useEffect(() => {
     setCustomerPage(1)
-  }, [customerSearch, customerSort, customerPageSize])
+  }, [customerSearch, customerFilter, customerSort, customerPageSize])
+
+  const fetchCustomerMessages = async (customer: any) => {
+    if (!customer) {
+      setCustomerMessages([])
+      return
+    }
+    const res = await fetch('/api/admin/operations', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        action: 'get_customer_messages',
+        payload: {
+          customerEmail: customer.email || '',
+          customerPhone: customer.phone || '',
+        },
+      }),
+    })
+    const data = await res.json().catch(() => ({}))
+    if (res.ok) setCustomerMessages(data.messages || [])
+  }
+
+  useEffect(() => {
+    setCustMsgContent('')
+    setCustMsgType('customer')
+    if (selectedCustomer) {
+      fetchCustomerMessages(selectedCustomer)
+    } else {
+      setCustomerMessages([])
+    }
+  }, [selectedCustomer])
 
   const fetchAllData = async () => {
     setLoading(true)
@@ -645,9 +683,22 @@ export default function AdminDashboardPage() {
     })
 
     const customerMap = new Map<string, any>()
+    const phoneKeyMap = new Map<string, string>()
+    const emailKeyMap = new Map<string, string>()
+
+    const getPhoneLast10 = (v?: string | null) => {
+      const d = String(v || '').replace(/\D/g, '').slice(-10)
+      return d.length >= 7 ? d : ''
+    }
+
     validRevenueOrders.forEach((o) => {
-      const key = (o.customer_email || o.customer_phone || o.customer_name || '').toLowerCase()
+      const em = String(o.customer_email || '').trim().toLowerCase()
+      const ph = getPhoneLast10(o.customer_phone)
+      const existingKey =
+        (em && emailKeyMap.get(em)) || (ph && phoneKeyMap.get(ph)) || null
+      const key = existingKey || em || ph || String(o.customer_name || '').toLowerCase()
       if (!key) return
+
       if (!customerMap.has(key)) {
         customerMap.set(key, {
           name: o.customer_name,
@@ -661,34 +712,60 @@ export default function AdminDashboardPage() {
           notes: o.order_note,
           orderCount: 1,
           totalSpent: Number(o.grand_total || 0),
+          createdAt: o.created_at || '',
         })
       } else {
         const existing = customerMap.get(key)
         existing.orderCount += 1
         existing.totalSpent += Number(o.grand_total || 0)
+        if (!existing.email && o.customer_email) existing.email = o.customer_email
+        if ((!existing.phone || existing.phone === '-') && o.customer_phone)
+          existing.phone = o.customer_phone
         if (!existing.district && o.district_name) existing.district = o.district_name
         if (!existing.neighborhood && o.neighborhood_name) existing.neighborhood = o.neighborhood_name
+        if (!existing.height && o.height_cm) existing.height = o.height_cm
+        if (!existing.weight && o.weight_kg) existing.weight = o.weight_kg
       }
+
+      if (em) emailKeyMap.set(em, key)
+      if (ph) phoneKeyMap.set(ph, key)
     })
 
     profiles.forEach((p) => {
-      const key = (p.email || p.phone || p.full_name || p.id || '').toLowerCase()
-      if (!key) return
-      if (!customerMap.has(key)) {
-        customerMap.set(key, {
-          name: p.full_name || 'Kayıtlı Üye',
-          phone: p.phone || '-',
-          email: p.email || null,
-          district: p.district || '-',
-          neighborhood: p.neighborhood || '-',
-          address: p.full_address || '-',
-          height: p.height_cm || null,
-          weight: p.weight_kg || null,
-          notes: p.allergies || p.allergy_notes || null,
-          orderCount: 0,
-          totalSpent: 0,
-        })
+      const em = String(p.email || '').trim().toLowerCase()
+      const ph = getPhoneLast10(p.phone)
+      const existingKey =
+        (em && emailKeyMap.get(em)) || (ph && phoneKeyMap.get(ph)) || null
+
+      if (existingKey && customerMap.has(existingKey)) {
+        const existing = customerMap.get(existingKey)
+        if (!existing.email && p.email) existing.email = p.email
+        if ((!existing.phone || existing.phone === '-') && p.phone) existing.phone = p.phone
+        if (!existing.height && p.height_cm) existing.height = p.height_cm
+        if (!existing.weight && p.weight_kg) existing.weight = p.weight_kg
+        if (!existing.notes && (p.allergies || p.allergy_notes))
+          existing.notes = p.allergies || p.allergy_notes
+        return
       }
+
+      const key = em || ph || String(p.full_name || p.id || '').toLowerCase()
+      if (!key) return
+      customerMap.set(key, {
+        name: p.full_name || 'Kayıtlı Üye',
+        phone: p.phone || '-',
+        email: p.email || null,
+        district: p.district || '-',
+        neighborhood: p.neighborhood || '-',
+        address: p.full_address || '-',
+        height: p.height_cm || null,
+        weight: p.weight_kg || null,
+        notes: p.allergies || p.allergy_notes || null,
+        orderCount: 0,
+        totalSpent: 0,
+        createdAt: p.created_at || '',
+      })
+      if (em) emailKeyMap.set(em, key)
+      if (ph) phoneKeyMap.set(ph, key)
     })
 
     return {
@@ -703,6 +780,8 @@ export default function AdminDashboardPage() {
   const filteredAndSortedCustomers = useMemo(() => {
     const q = customerSearch.trim().toLowerCase()
     const filtered = stats.customers.filter((c) => {
+      if (customerFilter === 'with_orders' && (c.orderCount || 0) === 0) return false
+      if (customerFilter === 'no_orders' && (c.orderCount || 0) > 0) return false
       if (!q) return true
       return (
         (c.name || '').toLowerCase().includes(q) ||
@@ -718,11 +797,13 @@ export default function AdminDashboardPage() {
       sorted.sort((a, b) => (b.totalSpent || 0) - (a.totalSpent || 0))
     } else if (customerSort === 'orders_desc') {
       sorted.sort((a, b) => (b.orderCount || 0) - (a.orderCount || 0))
+    } else if (customerSort === 'newest_desc') {
+      sorted.sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')))
     } else {
       sorted.sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''), 'tr'))
     }
     return sorted
-  }, [stats.customers, customerSearch, customerSort])
+  }, [stats.customers, customerSearch, customerFilter, customerSort])
 
   const totalCustomerPages = Math.max(
     1,
@@ -2121,6 +2202,7 @@ export default function AdminDashboardPage() {
                     >
                       <option value="spent_desc">Sırala: En Çok Harcayan</option>
                       <option value="orders_desc">Sırala: En Çok Sipariş</option>
+                      <option value="newest_desc">Sırala: En Yeni Kayıt</option>
                       <option value="name_asc">Sırala: İsim (A-Z)</option>
                     </select>
 
@@ -2134,6 +2216,40 @@ export default function AdminDashboardPage() {
                       <option value={100}>100 / Sayfa</option>
                     </select>
                   </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  {[
+                    { key: 'all', label: `Tümü (${stats.customers.length})` },
+                    {
+                      key: 'with_orders',
+                      label: `Sipariş Verenler (${
+                        stats.customers.filter((c) => (c.orderCount || 0) > 0).length
+                      })`,
+                    },
+                    {
+                      key: 'no_orders',
+                      label: `Sipariş Vermeyenler / Yeni Kayıtlar (${
+                        stats.customers.filter((c) => (c.orderCount || 0) === 0).length
+                      })`,
+                    },
+                  ].map((t) => (
+                    <button
+                      key={t.key}
+                      type="button"
+                      onClick={() => {
+                        setCustomerFilter(t.key as any)
+                        if (t.key === 'no_orders') setCustomerSort('newest_desc')
+                      }}
+                      className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer ${
+                        customerFilter === t.key
+                          ? 'bg-emerald-600 text-white shadow-sm'
+                          : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                      }`}
+                    >
+                      {t.label}
+                    </button>
+                  ))}
                 </div>
 
                 <div className="overflow-x-auto">
@@ -4871,51 +4987,52 @@ export default function AdminDashboardPage() {
               </div>
             </div>
 
-            <div className="space-y-2.5">
-              <h4 className="font-extrabold text-slate-900 text-sm">Sipariş Geçmişi</h4>
-              <div className="divide-y divide-slate-100 border border-slate-200 rounded-2xl overflow-hidden text-xs">
-                {nonArchivedOrders
-                  .filter(
-                    (o) =>
-                      (selectedCustomer.phone &&
-                        selectedCustomer.phone !== '-' &&
-                        o.customer_phone === selectedCustomer.phone) ||
-                      (selectedCustomer.email &&
-                        o.customer_email?.toLowerCase() === selectedCustomer.email.toLowerCase())
-                  )
-                  .map((o) => (
-                    <div
-                      key={o.id}
-                      className="p-3.5 flex flex-wrap items-center justify-between gap-2 bg-white"
-                    >
-                      <div>
-                        <strong className="text-slate-900">
-                          {o.order_number} — {o.package_title} ({o.duration_days} Gün)
+            {(() => {
+              const selPhone10 = String(selectedCustomer.phone || '').replace(/\D/g, '').slice(-10)
+              const selEmail = String(selectedCustomer.email || '').trim().toLowerCase()
+              const customerOrders = nonArchivedOrders.filter((o) => {
+                const oPhone10 = String(o.customer_phone || '').replace(/\D/g, '').slice(-10)
+                const oEmail = String(o.customer_email || '').trim().toLowerCase()
+                return (
+                  (selPhone10.length >= 7 && oPhone10 === selPhone10) ||
+                  (selEmail && oEmail === selEmail)
+                )
+              })
+
+              return (
+                <div className="space-y-2.5">
+                  <h4 className="font-extrabold text-slate-900 text-sm">
+                    Sipariş Geçmişi ({customerOrders.length})
+                  </h4>
+                  <div className="divide-y divide-slate-100 border border-slate-200 rounded-2xl overflow-hidden text-xs">
+                    {customerOrders.map((o) => (
+                      <div
+                        key={o.id}
+                        className="p-3.5 flex flex-wrap items-center justify-between gap-2 bg-white"
+                      >
+                        <div>
+                          <strong className="text-slate-900">
+                            {o.order_number} — {o.package_title} ({o.duration_days} Gün)
+                          </strong>
+                          <span className="block text-slate-500">
+                            Başlangıç: {formatDateTR(o.start_date)} • Bitiş:{' '}
+                            {formatDateTR(o.estimated_end_date)} • Durum: {o.status}
+                          </span>
+                        </div>
+                        <strong className="text-emerald-700 font-extrabold">
+                          {formatTRY(o.grand_total)}
                         </strong>
-                        <span className="block text-slate-500">
-                          Başlangıç: {formatDateTR(o.start_date)} • Bitiş:{' '}
-                          {formatDateTR(o.estimated_end_date)} • Durum: {o.status}
-                        </span>
                       </div>
-                      <strong className="text-emerald-700 font-extrabold">
-                        {formatTRY(o.grand_total)}
-                      </strong>
-                    </div>
-                  ))}
-                {nonArchivedOrders.filter(
-                  (o) =>
-                    (selectedCustomer.phone &&
-                      selectedCustomer.phone !== '-' &&
-                      o.customer_phone === selectedCustomer.phone) ||
-                    (selectedCustomer.email &&
-                      o.customer_email?.toLowerCase() === selectedCustomer.email.toLowerCase())
-                ).length === 0 && (
-                  <p className="p-4 text-slate-400 text-center">
-                    Bu üyenin henüz tamamlanmış siparişi bulunmuyor.
-                  </p>
-                )}
-              </div>
-            </div>
+                    ))}
+                    {customerOrders.length === 0 && (
+                      <p className="p-4 text-slate-400 text-center">
+                        Bu üyenin henüz tamamlanmış siparişi bulunmuyor.
+                      </p>
+                    )}
+                  </div>
+                </div>
+              )
+            })()}
 
             <div className="space-y-2.5">
               <div className="flex items-center justify-between">
@@ -4960,6 +5077,163 @@ export default function AdminDashboardPage() {
                   ).length === 0) && (
                   <p className="p-4 text-slate-400 text-center">
                     Bu müşteri için henüz kayıtlı gezinme logu bulunmuyor.
+                  </p>
+                )}
+              </div>
+            </div>
+
+            {/* MÜŞTERİYE MESAJ / BİLDİRİM NOTU */}
+            <div className="space-y-4 border-t border-slate-200 pt-4">
+              <h4 className="font-extrabold text-slate-900 text-sm flex items-center gap-2">
+                <MessageSquare className="w-4 h-4 text-emerald-600" />
+                Müşteriye Mesaj &amp; Notlar
+              </h4>
+
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault()
+                  if (!custMsgContent.trim()) return
+                  setSavingCustMsg(true)
+                  try {
+                    const res = await fetch('/api/admin/operations', {
+                      method: 'POST',
+                      headers: { 'Content-Type': 'application/json' },
+                      body: JSON.stringify({
+                        action: 'add_customer_message',
+                        payload: {
+                          customerEmail: selectedCustomer.email || '',
+                          customerPhone: selectedCustomer.phone || '',
+                          customerName: selectedCustomer.name || '',
+                          noteType: custMsgType,
+                          content: custMsgContent.trim(),
+                          createdBy: adminUser?.full_name || 'DietBox',
+                        },
+                      }),
+                    })
+                    if (res.ok) {
+                      setCustMsgContent('')
+                      fetchCustomerMessages(selectedCustomer)
+                    } else {
+                      alert('Mesaj kaydedilemedi.')
+                    }
+                  } finally {
+                    setSavingCustMsg(false)
+                  }
+                }}
+                className="bg-slate-50 border border-slate-200 rounded-2xl p-4 space-y-3"
+              >
+                <div className="flex flex-wrap items-center gap-3">
+                  <label className="flex items-center gap-1.5 text-xs font-bold cursor-pointer">
+                    <input
+                      type="radio"
+                      checked={custMsgType === 'customer'}
+                      onChange={() => setCustMsgType('customer')}
+                    />
+                    Müşteriye Bildirim Notu
+                  </label>
+                  <label className="flex items-center gap-1.5 text-xs font-bold cursor-pointer">
+                    <input
+                      type="radio"
+                      checked={custMsgType === 'internal'}
+                      onChange={() => setCustMsgType('internal')}
+                    />
+                    Özel İç Not (Sadece Admin Görür)
+                  </label>
+                </div>
+
+                <textarea
+                  rows={2}
+                  required
+                  placeholder="Örn: Merhaba, size uygun kalori planınız ve paket önerimiz hakkında bilgi vermek isteriz..."
+                  value={custMsgContent}
+                  onChange={(e) => setCustMsgContent(e.target.value)}
+                  className="w-full border border-slate-300 bg-white rounded-xl px-3.5 py-2 text-xs"
+                />
+
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  {(() => {
+                    const cleanP = String(selectedCustomer.phone || '').replace(/\D/g, '')
+                    const waP = cleanP.startsWith('90')
+                      ? cleanP
+                      : cleanP.startsWith('0')
+                      ? `9${cleanP}`
+                      : `90${cleanP}`
+                    return custMsgType === 'customer' &&
+                      custMsgContent.trim() &&
+                      waP.length >= 10 ? (
+                      <a
+                        href={`https://wa.me/${waP}?text=${encodeURIComponent(
+                          `Merhaba ${selectedCustomer.name}, DietBox: ${custMsgContent.trim()}`
+                        )}`}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="text-xs font-bold text-emerald-700 hover:underline inline-flex items-center gap-1"
+                      >
+                        WhatsApp&apos;tan da Gönder <ExternalLink className="w-3.5 h-3.5" />
+                      </a>
+                    ) : (
+                      <span />
+                    )
+                  })()}
+
+                  <button
+                    type="submit"
+                    disabled={savingCustMsg}
+                    className="bg-slate-900 hover:bg-emerald-600 text-white font-bold px-4 py-2 rounded-xl text-xs inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Send className="w-3.5 h-3.5" />
+                    {savingCustMsg ? 'Kaydediliyor...' : 'Mesajı Kaydet'}
+                  </button>
+                </div>
+              </form>
+
+              <div className="space-y-2 max-h-56 overflow-y-auto">
+                {customerMessages.map((m) => (
+                  <div
+                    key={m.id}
+                    className={`p-3 rounded-xl border text-xs ${
+                      m.note_type === 'customer'
+                        ? 'bg-emerald-50/60 border-emerald-200 text-emerald-950'
+                        : 'bg-slate-50 border-slate-200 text-slate-800'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2 text-[10px] font-bold mb-1">
+                      <span className="opacity-75">
+                        {m.note_type === 'customer' ? 'MÜŞTERİ NOTU' : 'İÇ NOT'} • {m.created_by}
+                      </span>
+                      <div className="flex items-center gap-2">
+                        <span className="opacity-75">
+                          {new Date(m.created_at).toLocaleString('tr-TR')}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            if (!confirm('Bu mesajı silmek istediğinize emin misiniz?')) return
+                            const res = await fetch('/api/admin/operations', {
+                              method: 'POST',
+                              headers: { 'Content-Type': 'application/json' },
+                              body: JSON.stringify({
+                                action: 'delete_customer_message',
+                                payload: { messageId: m.id },
+                              }),
+                            })
+                            if (res.ok) {
+                              setCustomerMessages((prev) => prev.filter((x) => x.id !== m.id))
+                            }
+                          }}
+                          title="Mesajı Sil"
+                          className="text-red-500 hover:text-red-700 hover:bg-red-50 p-1 rounded cursor-pointer transition"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                    <p>{m.content}</p>
+                  </div>
+                ))}
+                {customerMessages.length === 0 && (
+                  <p className="text-xs text-slate-400 text-center py-3">
+                    Bu müşteri için henüz kayıtlı mesaj bulunmuyor.
                   </p>
                 )}
               </div>

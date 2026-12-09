@@ -446,6 +446,70 @@ export async function POST(request: Request) {
       return NextResponse.json({ success: true, note: inserted })
     }
 
+    // 3.5 MÜŞTERİ KARTI (CRM) MESAJLARI & NOTLARI
+    if (action === 'get_customer_messages') {
+      const email = String(payload?.customerEmail || '').trim().toLowerCase()
+      const cleanPhone = String(payload?.customerPhone || '').replace(/\D/g, '').slice(-10)
+
+      const filters: string[] = []
+      if (email) filters.push(`customer_email.ilike.${email}`)
+      if (cleanPhone.length >= 7) filters.push(`customer_phone.ilike.%${cleanPhone}%`)
+
+      if (filters.length === 0) {
+        return NextResponse.json({ messages: [] })
+      }
+
+      const { data, error } = await supabase
+        .from('customer_messages')
+        .select('*')
+        .or(filters.join(','))
+        .order('created_at', { ascending: false })
+
+      if (error) return NextResponse.json({ error: error.message }, { status: 500 })
+      return NextResponse.json({ messages: data || [] })
+    }
+
+    if (action === 'add_customer_message') {
+      const {
+        customerEmail,
+        customerPhone,
+        customerName,
+        noteType = 'customer',
+        content,
+        createdBy = 'DietBox',
+      } = payload
+
+      if (!String(content || '').trim()) {
+        return NextResponse.json({ error: 'Mesaj içeriği zorunludur.' }, { status: 400 })
+      }
+
+      const { data: inserted, error } = await supabase
+        .from('customer_messages')
+        .insert({
+          customer_email: String(customerEmail || '').trim().toLowerCase() || null,
+          customer_phone: String(customerPhone || '').trim() || null,
+          customer_name: String(customerName || '').trim() || null,
+          note_type: noteType,
+          content: String(content).trim(),
+          created_by: createdBy,
+        })
+        .select('*')
+        .single()
+
+      if (error) return NextResponse.json({ error: error.message }, { status: 500 })
+      return NextResponse.json({ success: true, message: inserted })
+    }
+
+    if (action === 'delete_customer_message') {
+      const { messageId } = payload
+      if (!messageId) {
+        return NextResponse.json({ error: 'Mesaj ID zorunludur.' }, { status: 400 })
+      }
+      const { error } = await supabase.from('customer_messages').delete().eq('id', messageId)
+      if (error) return NextResponse.json({ error: error.message }, { status: 500 })
+      return NextResponse.json({ success: true })
+    }
+
     // 4. EK ÜRÜNLER (ADD-ONS) YÖNETİMİ
     if (action === 'save_addon_product') {
       const { id, title, description, price, is_active = true, target_package_ids = [] } = payload
