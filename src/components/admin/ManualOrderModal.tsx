@@ -3,7 +3,7 @@
 
 import { useEffect, useMemo, useState } from 'react'
 import { format } from 'date-fns'
-import { X, Save, UserCheck, MessageSquarePlus, SlidersHorizontal } from 'lucide-react'
+import { X, Save, UserCheck, MessageSquarePlus, SlidersHorizontal, FileText } from 'lucide-react'
 
 interface Props {
   packages: any[]
@@ -154,6 +154,18 @@ export default function ManualOrderModal({
   const [grandTotal, setGrandTotal] = useState<string>(String(initialPkgInfo.defaultPrice))
   const [balanceDue, setBalanceDue] = useState<string>('0')
   const [paymentMethod, setPaymentMethod] = useState<string>('eft')
+
+  // Fatura Bilgileri & Farklı Fatura Adresi
+  const [invoiceType, setInvoiceType] = useState<'individual' | 'corporate'>('individual')
+  const [differentBilling, setDifferentBilling] = useState(false)
+  const [tcNo, setTcNo] = useState('')
+  const [companyName, setCompanyName] = useState('')
+  const [taxOffice, setTaxOffice] = useState('')
+  const [taxNo, setTaxNo] = useState('')
+  const [billingName, setBillingName] = useState('')
+  const [billingCity, setBillingCity] = useState('')
+  const [billingDistrict, setBillingDistrict] = useState('')
+  const [billingAddress, setBillingAddress] = useState('')
 
   const isCustomMenu = packageId === CUSTOM_MENU_VALUE
   const parsedDurationDays = Math.max(1, parseInt(durationInput, 10) || 1)
@@ -328,6 +340,16 @@ export default function ManualOrderModal({
       return
     }
 
+    if (invoiceType === 'corporate' && (!companyName.trim() || !taxOffice.trim() || !taxNo.trim())) {
+      alert('Kurumsal fatura için Firma Ünvanı, Vergi Dairesi ve Vergi No alanlarını doldurun.')
+      return
+    }
+
+    if (differentBilling && !billingAddress.trim()) {
+      alert('Farklı fatura adresi seçili olduğu için lütfen fatura adresini girin.')
+      return
+    }
+
     const selDist = districts.find((d) => d.id === districtId)
     const selNeigh =
       filteredNeighborhoods.find((n) => n.id === neighborhoodId) || filteredNeighborhoods[0]
@@ -340,6 +362,32 @@ export default function ManualOrderModal({
     const customSuffix =
       selectedCustomLabels.length > 0 ? ` [${selectedCustomLabels.join(' • ')}]` : ''
     const finalPackageTitle = `${baseTitle}${customSuffix}`
+
+    const rawInvoiceDetails: Record<string, any> = {}
+    if (invoiceType === 'individual') {
+      if (tcNo.trim()) rawInvoiceDetails.tcNo = tcNo.trim()
+    } else {
+      if (companyName.trim()) rawInvoiceDetails.companyName = companyName.trim()
+      if (taxOffice.trim()) rawInvoiceDetails.taxOffice = taxOffice.trim()
+      if (taxNo.trim()) rawInvoiceDetails.taxNo = taxNo.trim()
+    }
+
+    if (differentBilling) {
+      rawInvoiceDetails.billingAddressDifferent = true
+      if (invoiceType === 'individual' && billingName.trim()) {
+        rawInvoiceDetails.billingName = billingName.trim()
+      }
+      if (billingCity.trim()) rawInvoiceDetails.billingCity = billingCity.trim()
+      if (billingDistrict.trim()) rawInvoiceDetails.billingDistrict = billingDistrict.trim()
+      if (billingAddress.trim()) rawInvoiceDetails.billingAddress = billingAddress.trim()
+    } else if (invoiceType === 'corporate' && billingAddress.trim()) {
+      rawInvoiceDetails.billingAddressDifferent = true
+      if (billingCity.trim()) rawInvoiceDetails.billingCity = billingCity.trim()
+      if (billingDistrict.trim()) rawInvoiceDetails.billingDistrict = billingDistrict.trim()
+      rawInvoiceDetails.billingAddress = billingAddress.trim()
+    }
+
+    const invoiceDetails = Object.keys(rawInvoiceDetails).length > 0 ? rawInvoiceDetails : null
 
     setSaving(true)
     try {
@@ -372,6 +420,8 @@ export default function ManualOrderModal({
             dietitianNote,
             orderNote,
             specialOpsNote,
+            invoiceType,
+            invoiceDetails,
             source: 'whatsapp',
           },
         }),
@@ -841,6 +891,174 @@ export default function ManualOrderModal({
               <option value="paytr">Kredi Kartı (PayTR / Link)</option>
               <option value="cash">Nakit / Kapıda</option>
             </select>
+          </div>
+        </div>
+
+        {/* 4. FATURA BİLGİLERİ & FARKLI FATURA ADRESİ */}
+        <div className="bg-indigo-50/40 border border-indigo-200 rounded-2xl p-4 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="inline-flex items-center gap-1.5 text-xs font-extrabold text-indigo-950 uppercase">
+              <FileText className="w-4 h-4 text-indigo-600" />
+              4. Fatura Bilgileri{' '}
+              <span className="font-normal normal-case text-slate-500">(Opsiyonel)</span>
+            </span>
+
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setInvoiceType('individual')}
+                className={`px-3 py-1 rounded-lg text-[11px] font-bold border cursor-pointer transition ${
+                  invoiceType === 'individual'
+                    ? 'bg-indigo-600 text-white border-indigo-600'
+                    : 'bg-white text-slate-700 border-indigo-200 hover:border-indigo-400'
+                }`}
+              >
+                Bireysel Fatura
+              </button>
+              <button
+                type="button"
+                onClick={() => setInvoiceType('corporate')}
+                className={`px-3 py-1 rounded-lg text-[11px] font-bold border cursor-pointer transition ${
+                  invoiceType === 'corporate'
+                    ? 'bg-indigo-600 text-white border-indigo-600'
+                    : 'bg-white text-slate-700 border-indigo-200 hover:border-indigo-400'
+                }`}
+              >
+                Kurumsal Fatura
+              </button>
+            </div>
+          </div>
+
+          <label className="inline-flex items-center gap-2 text-xs font-bold text-slate-700 cursor-pointer select-none">
+            <input
+              type="checkbox"
+              checked={differentBilling}
+              onChange={(e) => setDifferentBilling(e.target.checked)}
+              className="w-4 h-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+            />
+            Fatura bilgileri / adresi teslimat adresinden farklı
+          </label>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            {invoiceType === 'individual' ? (
+              <>
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                    TC Kimlik No <span className="font-normal text-slate-400">(Opsiyonel)</span>
+                  </label>
+                  <input
+                    type="text"
+                    maxLength={11}
+                    placeholder="11 haneli TC Kimlik No"
+                    value={tcNo}
+                    onChange={(e) => setTcNo(e.target.value.replace(/[^\d]/g, ''))}
+                    className="w-full border border-slate-300 bg-white rounded-xl px-3 py-2 text-xs"
+                  />
+                </div>
+
+                {differentBilling && (
+                  <div className="sm:col-span-2">
+                    <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                      Fatura Kesilecek Ad Soyad{' '}
+                      <span className="font-normal text-slate-400">(Farklıysa)</span>
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="Boş bırakılırsa müşteri adı kullanılır"
+                      value={billingName}
+                      onChange={(e) => setBillingName(e.target.value)}
+                      className="w-full border border-slate-300 bg-white rounded-xl px-3 py-2 text-xs"
+                    />
+                  </div>
+                )}
+              </>
+            ) : (
+              <>
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                    Firma Ünvanı *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="Örn: ABC Teknoloji Ltd. Şti."
+                    value={companyName}
+                    onChange={(e) => setCompanyName(e.target.value)}
+                    className="w-full border border-slate-300 bg-white rounded-xl px-3 py-2 text-xs font-bold"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                    Vergi Dairesi *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="Örn: Kadıköy V.D."
+                    value={taxOffice}
+                    onChange={(e) => setTaxOffice(e.target.value)}
+                    className="w-full border border-slate-300 bg-white rounded-xl px-3 py-2 text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                    Vergi Numarası *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    maxLength={11}
+                    placeholder="10 veya 11 haneli VKN"
+                    value={taxNo}
+                    onChange={(e) => setTaxNo(e.target.value.replace(/[^\d]/g, ''))}
+                    className="w-full border border-slate-300 bg-white rounded-xl px-3 py-2 text-xs"
+                  />
+                </div>
+              </>
+            )}
+
+            {(differentBilling || invoiceType === 'corporate') && (
+              <>
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                    Fatura İli <span className="font-normal text-slate-400">(Opsiyonel)</span>
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="Örn: İstanbul"
+                    value={billingCity}
+                    onChange={(e) => setBillingCity(e.target.value)}
+                    className="w-full border border-indigo-200 bg-white rounded-xl px-3 py-2 text-xs"
+                  />
+                </div>
+                <div className="sm:col-span-2">
+                  <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                    Fatura İlçesi <span className="font-normal text-slate-400">(Opsiyonel)</span>
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="Örn: Kadıköy"
+                    value={billingDistrict}
+                    onChange={(e) => setBillingDistrict(e.target.value)}
+                    className="w-full border border-indigo-200 bg-white rounded-xl px-3 py-2 text-xs"
+                  />
+                </div>
+                <div className="sm:col-span-3">
+                  <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                    Fatura Adresi{' '}
+                    {differentBilling ? '*' : '(Boş bırakılırsa teslimat adresi kullanılır)'}
+                  </label>
+                  <input
+                    type="text"
+                    required={differentBilling}
+                    placeholder="Mahalle, cadde, sokak, bina/daire..."
+                    value={billingAddress}
+                    onChange={(e) => setBillingAddress(e.target.value)}
+                    className="w-full border border-indigo-200 bg-white rounded-xl px-3 py-2 text-xs"
+                  />
+                </div>
+              </>
+            )}
           </div>
         </div>
 

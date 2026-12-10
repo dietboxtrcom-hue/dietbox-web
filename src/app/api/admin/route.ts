@@ -39,6 +39,90 @@ function getNextValidDeliveryDate(
   return format(candidate, 'yyyy-MM-dd')
 }
 
+async function appendPackagesToOrder({
+  supabase,
+  orderId,
+  scheduleType,
+  blockedSet,
+  excludedDays,
+  packagesToAdd,
+  skipMergeDate,
+}: {
+  supabase: ReturnType<typeof createAdminClient>
+  orderId: string
+  scheduleType: string
+  blockedSet: Set<string>
+  excludedDays: number[]
+  packagesToAdd: number
+  skipMergeDate?: string
+}): Promise<string | null> {
+  let remainingQty = Math.max(0, Number(packagesToAdd || 0))
+  if (remainingQty <= 0) return null
+
+  const { data: lastRows, error: lastErr } = await supabase
+    .from('order_deliveries')
+    .select('id, delivery_date, package_quantity, status, delivery_note')
+    .eq('order_id', orderId)
+    .in('status', ['scheduled', 'preparing', 'delivered'])
+    .order('delivery_date', { ascending: false })
+    .limit(1)
+
+  if (lastErr) throw lastErr
+
+  const lastRow = lastRows?.[0]
+  let cursorDate = lastRow?.delivery_date || format(new Date(), 'yyyy-MM-dd')
+  let finalEndDate = cursorDate
+
+  // Son aktif satır zaten Cumartesi ve 1 paketse (ve özel bir dondurma notu yoksa),
+  // Pazartesiye yeni satır açmak yerine Pazar menüsünü o Cumartesiye 2. paket olarak birleştir.
+  if (
+    lastRow &&
+    lastRow.status === 'scheduled' &&
+    scheduleType === 'every_day_sat_double' &&
+    isSaturday(parseISO(lastRow.delivery_date)) &&
+    Number(lastRow.package_quantity || 1) === 1 &&
+    !lastRow.delivery_note &&
+    lastRow.delivery_date !== skipMergeDate
+  ) {
+    const { error: mergeErr } = await supabase
+      .from('order_deliveries')
+      .update({ package_quantity: 2 })
+      .eq('id', lastRow.id)
+    if (mergeErr) throw mergeErr
+
+    remainingQty -= 1
+    finalEndDate = lastRow.delivery_date
+  }
+
+  while (remainingQty > 0) {
+    const nextDate = getNextValidDeliveryDate(
+      cursorDate,
+      scheduleType,
+      blockedSet,
+      excludedDays
+    )
+    const nextIsSat = isSaturday(parseISO(nextDate))
+    const putQty =
+      nextIsSat && scheduleType === 'every_day_sat_double'
+        ? Math.min(2, remainingQty)
+        : 1
+
+    const { error: insErr } = await supabase.from('order_deliveries').insert({
+      order_id: orderId,
+      delivery_date: nextDate,
+      package_quantity: putQty,
+      status: 'scheduled',
+    })
+    if (insErr) throw insErr
+
+    cursorDate = nextDate
+    finalEndDate = nextDate
+    remainingQty -= putQty
+  }
+
+  return finalEndDate
+}
+
 export async function POST(request: Request) {
   try {
     const body = await request.json()
@@ -440,15 +524,13 @@ export async function POST(request: Request) {
       }
 
       const { data: order } = await supabase.from('orders').select('*').eq('id', orderId).single()
-      const { data: allDeliveries } = await supabase
-        .from('order_deliveries')
-        .select('delivery_date, status')
-        .eq('order_id', orderId)
-        .order('delivery_date', { ascending: false })
       const { data: blocks } = await supabase.from('calendar_blocks').select('blocked_date')
 
       const blockedSet = new Set((blocks || []).map((b) => b.blocked_date))
-      let lastDate = allDeliveries?.[0]?.delivery_date || order.estimated_end_date
+      const excludedDays = Array.isArray(order.excluded_weekdays)
+        ? order.excluded_weekdays.map(Number)
+        : []
+      const scheduleType = order.delivery_schedule_type || 'every_day_sat_double'
 
       const isSatDouble =
         isSaturday(parseISO(targetDelivery.delivery_date)) &&
@@ -465,73 +547,79 @@ export async function POST(request: Request) {
       let packagesToAppend = 1
 
       if (isSatDouble && freezePart === 'sunday') {
-        await supabase
+        const { error: uErr } = await supabase
           .from('order_deliveries')
           .update({
             package_quantity: 1,
             delivery_note: 'Sadece Cumartesi Menüsü (Pazar Donduruldu)',
           })
           .eq('id', deliveryId)
+        if (uErr) throw uErr
 
-        await supabase.from('order_deliveries').insert({
+        const { error: iErr } = await supabase.from('order_deliveries').insert({
           order_id: orderId,
           delivery_date: sundayDateStr,
           package_quantity: 1,
           status: 'frozen',
           delivery_note: 'Pazar Donduruldu',
         })
+        if (iErr) throw iErr
 
         frozenDateForMail = sundayDateStr
         packagesToAppend = 1
       } else if (isSatDouble && freezePart === 'saturday') {
-        await supabase
+        const { error: uErr } = await supabase
           .from('order_deliveries')
           .update({
             package_quantity: 1,
             delivery_note: 'SADECE PAZAR MENÜSÜ (CMT DONDURULDU)',
           })
           .eq('id', deliveryId)
+        if (uErr) throw uErr
 
         frozenDateForMail = targetDelivery.delivery_date
         packagesToAppend = 1
       } else if (isRemainingSundayOnly && freezePart === 'sunday') {
-        await supabase
+        const { error: uErr } = await supabase
           .from('order_deliveries')
           .update({
             status: 'frozen',
             delivery_note: 'Cumartesi & Pazar Donduruldu',
           })
           .eq('id', deliveryId)
+        if (uErr) throw uErr
 
-        await supabase.from('order_deliveries').insert({
+        const { error: iErr } = await supabase.from('order_deliveries').insert({
           order_id: orderId,
           delivery_date: sundayDateStr,
           package_quantity: 1,
           status: 'frozen',
           delivery_note: 'Pazar Donduruldu',
         })
+        if (iErr) throw iErr
 
         frozenDateForMail = sundayDateStr
         packagesToAppend = 1
       } else {
-        await supabase.from('order_deliveries').update({ status: 'frozen' }).eq('id', deliveryId)
+        const { error: uErr } = await supabase
+          .from('order_deliveries')
+          .update({ status: 'frozen' })
+          .eq('id', deliveryId)
+        if (uErr) throw uErr
+
         packagesToAppend = Math.max(1, Number(targetDelivery.package_quantity || 1))
       }
 
-      let newEndDate = lastDate
-      for (let i = 0; i < packagesToAppend; i++) {
-        newEndDate = getNextValidDeliveryDate(
-          newEndDate,
-          order.delivery_schedule_type,
-          blockedSet
-        )
-        await supabase.from('order_deliveries').insert({
-          order_id: orderId,
-          delivery_date: newEndDate,
-          package_quantity: 1,
-          status: 'scheduled',
-        })
-      }
+      const newEndDate =
+        (await appendPackagesToOrder({
+          supabase,
+          orderId,
+          scheduleType,
+          blockedSet,
+          excludedDays,
+          packagesToAdd: packagesToAppend,
+          skipMergeDate: targetDelivery.delivery_date,
+        })) || order.estimated_end_date
 
       await supabase.from('orders').update({ estimated_end_date: newEndDate }).eq('id', orderId)
 
@@ -842,11 +930,13 @@ export async function POST(request: Request) {
 
       let shiftedCount = 0
       if (blockType === 'holiday') {
-        const { data: affectedDeliveries } = await supabase
+        const { data: affectedDeliveries, error: affErr } = await supabase
           .from('order_deliveries')
           .select('*')
           .eq('delivery_date', blockedDate)
           .eq('status', 'scheduled')
+
+        if (affErr) throw affErr
 
         const { data: blocks } = await supabase.from('calendar_blocks').select('blocked_date')
         const blockedSet = new Set((blocks || []).map((b) => b.blocked_date))
@@ -861,57 +951,36 @@ export async function POST(request: Request) {
 
           if (!order || order.status !== 'active' || order.is_archived) continue
 
-          const { data: allDeliveries } = await supabase
-            .from('order_deliveries')
-            .select('delivery_date')
-            .eq('order_id', item.order_id)
-            .in('status', ['scheduled', 'preparing', 'delivered'])
-            .order('delivery_date', { ascending: false })
-            .limit(1)
-
           const excludedDays = Array.isArray(order.excluded_weekdays)
             ? order.excluded_weekdays.map(Number)
             : []
           const scheduleType = order.delivery_schedule_type || 'every_day_sat_double'
 
-          await supabase
+          const { error: shiftErr } = await supabase
             .from('order_deliveries')
-            .delete()
+            .update({ status: 'holiday_shifted' })
             .eq('id', item.id)
 
-          let cursorDate = allDeliveries?.[0]?.delivery_date || blockedDate
-          let remainingQty = Math.max(1, Number(item.package_quantity || 1))
-          let finalEndDate = cursorDate
+          if (shiftErr) throw shiftErr
 
-          while (remainingQty > 0) {
-            const nextDate = getNextValidDeliveryDate(
-              cursorDate,
-              scheduleType,
-              blockedSet,
-              excludedDays
-            )
-            const nextIsSat = isSaturday(parseISO(nextDate))
-            const putQty =
-              nextIsSat && scheduleType === 'every_day_sat_double'
-                ? Math.min(2, remainingQty)
-                : 1
+          const finalEndDate = await appendPackagesToOrder({
+            supabase,
+            orderId: item.order_id,
+            scheduleType,
+            blockedSet,
+            excludedDays,
+            packagesToAdd: Math.max(1, Number(item.package_quantity || 1)),
+            skipMergeDate: blockedDate,
+          })
 
-            await supabase.from('order_deliveries').insert({
-              order_id: item.order_id,
-              delivery_date: nextDate,
-              package_quantity: putQty,
-              status: 'scheduled',
-            })
-
-            cursorDate = nextDate
-            finalEndDate = nextDate
-            remainingQty -= putQty
+          if (finalEndDate) {
+            const { error: endErr } = await supabase
+              .from('orders')
+              .update({ estimated_end_date: finalEndDate })
+              .eq('id', item.order_id)
+            if (endErr) throw endErr
           }
 
-          await supabase
-            .from('orders')
-            .update({ estimated_end_date: finalEndDate })
-            .eq('id', item.order_id)
           shiftedCount++
         }
       }

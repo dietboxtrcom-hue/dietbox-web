@@ -128,6 +128,8 @@ export async function POST(request: Request) {
         orderNote = '',
         courierNote = '',
         specialOpsNote = '',
+        invoiceType = 'individual',
+        invoiceDetails = null,
         source = 'whatsapp',
       } = payload
 
@@ -152,6 +154,13 @@ export async function POST(request: Request) {
       const orderNumber = await generateSequentialOrderNumber(supabase)
       const safeTotal = Number(grandTotal) || 0
       const safeBalance = Number(balanceDue) || 0
+      const safeInvoiceType = invoiceType === 'corporate' ? 'corporate' : 'individual'
+      const safeInvoiceDetails =
+        invoiceDetails &&
+        typeof invoiceDetails === 'object' &&
+        Object.keys(invoiceDetails).length > 0
+          ? invoiceDetails
+          : null
 
       const { data: createdOrder, error: ordErr } = await supabase
         .from('orders')
@@ -184,6 +193,8 @@ export async function POST(request: Request) {
           courier_note: courierNote.trim() || null,
           dietitian_note: dietitianNote.trim(),
           special_ops_note: specialOpsNote.trim(),
+          invoice_type: safeInvoiceType,
+          invoice_details: safeInvoiceDetails,
           balance_due: safeBalance,
           excluded_weekdays: excludedWeekdays,
           changed_fields: {},
@@ -233,6 +244,8 @@ export async function POST(request: Request) {
         order_note,
         courier_note,
         special_ops_note,
+        invoice_type,
+        invoice_details,
         grand_total,
         balance_due,
         status,
@@ -353,6 +366,17 @@ export async function POST(request: Request) {
       if (courier_note !== undefined) updateFields.courier_note = String(courier_note).trim()
       if (special_ops_note !== undefined)
         updateFields.special_ops_note = String(special_ops_note).trim()
+      if (invoice_type !== undefined) {
+        updateFields.invoice_type = invoice_type === 'corporate' ? 'corporate' : 'individual'
+      }
+      if (invoice_details !== undefined) {
+        updateFields.invoice_details =
+          invoice_details &&
+          typeof invoice_details === 'object' &&
+          Object.keys(invoice_details).length > 0
+            ? invoice_details
+            : null
+      }
 
       if (grand_total !== undefined) {
         const gt = Number(grand_total)

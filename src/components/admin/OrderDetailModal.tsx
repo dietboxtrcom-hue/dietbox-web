@@ -69,7 +69,9 @@ export default function OrderDetailModal({
   const invoice = order.invoice_details || {}
   const invoiceEmail = order.customer_email || invoice.email || '-'
   const hasDifferentBillingAddress = Boolean(
-    invoice.billingAddressDifferent || String(invoice.billingAddress || '').trim()
+    invoice.billingAddressDifferent ||
+      invoice.differentBillingAddress ||
+      String(invoice.billingAddress || '').trim()
   )
   const tempAddressEntries = Object.entries(
     (order.temp_address_changes || {}) as Record<string, string>
@@ -305,7 +307,12 @@ export default function OrderDetailModal({
                 <p><strong>Vergi Dairesi / No:</strong> {invoice.taxOffice || '-'} / {invoice.taxNo || '-'}</p>
               </div>
             ) : (
-              <p className="text-slate-700"><strong>T.C. Kimlik No:</strong> {invoice.tcNo || '-'}</p>
+              <div className="space-y-0.5 text-slate-700">
+                {invoice.billingName && (
+                  <p><strong>Fatura Alıcısı:</strong> {invoice.billingName}</p>
+                )}
+                <p><strong>T.C. Kimlik No:</strong> {invoice.tcNo || '-'}</p>
+              </div>
             )}
 
             {hasDifferentBillingAddress ? (
