@@ -13,18 +13,24 @@ import { addDays, format, isSunday, isSaturday, parseISO, subDays } from 'date-f
 function getNextValidDeliveryDate(
   lastDateStr: string,
   scheduleType: string,
-  blockedDates: Set<string>
+  blockedDates: Set<string>,
+  excludedWeekdays: number[] = []
 ): string {
   let candidate = addDays(parseISO(lastDateStr), 1)
   let safety = 0
   while (safety < 90) {
     safety++
     const dStr = format(candidate, 'yyyy-MM-dd')
+    const dow = candidate.getDay()
     if (blockedDates.has(dStr) || isSunday(candidate)) {
       candidate = addDays(candidate, 1)
       continue
     }
     if (isSaturday(candidate) && scheduleType === 'weekdays_only') {
+      candidate = addDays(candidate, 1)
+      continue
+    }
+    if (excludedWeekdays.includes(dow)) {
       candidate = addDays(candidate, 1)
       continue
     }
@@ -852,32 +858,59 @@ export async function POST(request: Request) {
             .select('*')
             .eq('id', item.order_id)
             .single()
+
+          if (!order || order.status !== 'active' || order.is_archived) continue
+
           const { data: allDeliveries } = await supabase
             .from('order_deliveries')
             .select('delivery_date')
             .eq('order_id', item.order_id)
+            .in('status', ['scheduled', 'preparing', 'delivered'])
             .order('delivery_date', { ascending: false })
+            .limit(1)
 
-          const lastDate = allDeliveries?.[0]?.delivery_date || blockedDate
-          const nextDate = getNextValidDeliveryDate(
-            lastDate,
-            order?.delivery_schedule_type || 'every_day_sat_double',
-            blockedSet
-          )
+          const excludedDays = Array.isArray(order.excluded_weekdays)
+            ? order.excluded_weekdays.map(Number)
+            : []
+          const scheduleType = order.delivery_schedule_type || 'every_day_sat_double'
 
           await supabase
             .from('order_deliveries')
             .update({ status: 'holiday_shifted' })
             .eq('id', item.id)
-          await supabase.from('order_deliveries').insert({
-            order_id: item.order_id,
-            delivery_date: nextDate,
-            package_quantity: item.package_quantity,
-            status: 'scheduled',
-          })
+
+          let cursorDate = allDeliveries?.[0]?.delivery_date || blockedDate
+          let remainingQty = Math.max(1, Number(item.package_quantity || 1))
+          let finalEndDate = cursorDate
+
+          while (remainingQty > 0) {
+            const nextDate = getNextValidDeliveryDate(
+              cursorDate,
+              scheduleType,
+              blockedSet,
+              excludedDays
+            )
+            const nextIsSat = isSaturday(parseISO(nextDate))
+            const putQty =
+              nextIsSat && scheduleType === 'every_day_sat_double'
+                ? Math.min(2, remainingQty)
+                : 1
+
+            await supabase.from('order_deliveries').insert({
+              order_id: item.order_id,
+              delivery_date: nextDate,
+              package_quantity: putQty,
+              status: 'scheduled',
+            })
+
+            cursorDate = nextDate
+            finalEndDate = nextDate
+            remainingQty -= putQty
+          }
+
           await supabase
             .from('orders')
-            .update({ estimated_end_date: nextDate })
+            .update({ estimated_end_date: finalEndDate })
             .eq('id', item.order_id)
           shiftedCount++
         }
