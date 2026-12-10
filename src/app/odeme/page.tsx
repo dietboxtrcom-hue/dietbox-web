@@ -139,6 +139,7 @@ export default function CheckoutPage() {
   const [paymentMethod, setPaymentMethod] = useState<'ziraat' | 'paytr' | 'iyzico' | 'eft'>('paytr')
   const [paytrIframeToken, setPaytrIframeToken] = useState<string | null>(null)
   const [submitting, setSubmitting] = useState(false)
+  const [checkoutError, setCheckoutError] = useState('')
   const [submittingMessage, setSubmittingMessage] = useState(
     'Siparişiniz ve teslimat takviminiz oluşturuluyor...'
   )
@@ -543,6 +544,7 @@ export default function CheckoutPage() {
       paymentMethod === 'eft' ? 'havale' : 'kredi_karti'
     )
 
+    setCheckoutError('')
     setSubmitting(true)
     setSubmittingMessage('Sipariş bilgileriniz hazırlanıyor...')
     try {
@@ -763,9 +765,13 @@ export default function CheckoutPage() {
             quantity: 1,
           }),
         })
-        const payData = await payRes.json()
+        const payData = await payRes.json().catch(() => ({}))
         if (!payRes.ok || !payData.token) {
-          alert(payData.error || 'PayTR ödeme oturumu başlatılamadı.')
+          const msg =
+            payData.error ||
+            'PayTR ödeme ekranı başlatılamadı. Lütfen tekrar deneyin veya Havale/EFT seçeneğini kullanın.'
+          setCheckoutError(msg)
+          alert(msg)
           setSubmitting(false)
           return
         }
@@ -789,6 +795,7 @@ export default function CheckoutPage() {
 
         clearCart()
         setPaytrIframeToken(payData.token)
+        window.scrollTo({ top: 0, behavior: 'smooth' })
         setSubmitting(false)
         return
       }
@@ -807,7 +814,9 @@ export default function CheckoutPage() {
       setCartItems([])
       setCompletedOrders(createdResults)
     } catch {
-      alert('Bağlantı hatası oluştu.')
+      const msg = 'Bağlantı hatası oluştu. Lütfen internet bağlantınızı kontrol edip tekrar deneyin.'
+      setCheckoutError(msg)
+      alert(msg)
     } finally {
       setSubmitting(false)
     }
@@ -834,9 +843,20 @@ export default function CheckoutPage() {
           </div>
           <iframe
             src={`https://www.paytr.com/odeme/guvenli/${paytrIframeToken}`}
-            className="w-full h-[580px] rounded-xl border border-slate-200"
+            className="w-full h-[640px] rounded-xl border border-slate-200"
+            allow="payment"
             frameBorder="0"
           />
+          <p className="text-center text-xs text-slate-500 pt-1">
+            Ödeme ekranı açılmadıysa veya takıldıysa{' '}
+            <a
+              href={`https://www.paytr.com/odeme/guvenli/${paytrIframeToken}`}
+              className="font-bold text-emerald-700 underline hover:text-emerald-900"
+            >
+              buraya tıklayarak tam ekranda açabilirsiniz
+            </a>
+            .
+          </p>
         </div>
       </main>
     )
@@ -1797,6 +1817,12 @@ export default function CheckoutPage() {
                   </div>
                 )}
               </div>
+
+              {checkoutError && (
+                <div className="bg-red-50 border border-red-200 text-red-700 rounded-xl p-3 text-xs font-bold leading-relaxed">
+                  {checkoutError}
+                </div>
+              )}
 
               <button
                 type="submit"

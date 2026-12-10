@@ -83,10 +83,14 @@ export async function POST(request: Request) {
     const merchant_oid = String(orderNumber).replace(/[^a-zA-Z0-9]/g, '')
     const totalNum = Number(grandTotal || 0)
     const payment_amount = String(Math.round(totalNum * 100)) // Kuruş cinsinden
-    const user_ip =
-      request.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || '127.0.0.1'
+    const rawIp = request.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || ''
+    // PayTR IPv6 adreslerini reddedebildiği için sadece geçerli IPv4 gönder
+    const user_ip = /^\d{1,3}(\.\d{1,3}){3}$/.test(rawIp) ? rawIp : '127.0.0.1'
 
-    const cleanEmail = String(email || '').trim() || 'siparis@dietboxtr.com'
+    const rawEmail = String(email || '').trim().toLowerCase()
+    const cleanEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(rawEmail)
+      ? rawEmail
+      : 'info@dietboxtr.com'
     const cleanPhone =
       String(phone || '05000000000')
         .replace(/\D/g, '')
