@@ -717,6 +717,113 @@ export async function POST(request: Request) {
       return NextResponse.json({ success: true, frozenCount: ids.length })
     }
 
+    // 9.3 BU TARİHTEN İTİBAREN TOPLU GERİ AL (Sadece Admin)
+    if (action === 'unfreeze_from_date') {
+      const { orderId, fromDate } = payload as { orderId: string; fromDate: string }
+      if (!orderId || !fromDate) {
+        return NextResponse.json({ error: 'Sipariş ID ve başlangıç tarihi zorunlu.' }, { status: 400 })
+      }
+
+      const { data: toUnfreeze, error: fetchErr } = await supabase
+        .from('order_deliveries')
+        .select('*')
+        .eq('order_id', orderId)
+        .eq('status', 'frozen')
+        .gte('delivery_date', fromDate)
+        .order('delivery_date', { ascending: true })
+
+      if (fetchErr) throw fetchErr
+      if (!toUnfreeze || toUnfreeze.length === 0) {
+        return NextResponse.json(
+          { error: 'Seçilen tarihten itibaren geri alınacak dondurulmuş gün bulunamadı.' },
+          { status: 400 }
+        )
+      }
+
+      const unfrozenIds = new Set<string>()
+      let packagesToRemove = 0
+
+      for (const row of toUnfreeze) {
+        const noteUpper = String(row.delivery_note || '').toLocaleUpperCase('tr-TR')
+        const isBulkFrozen = noteUpper.includes('KALICI DONDURULDU')
+        const rowDateObj = parseISO(row.delivery_date)
+
+        if (isSunday(rowDateObj)) {
+          const satStr = format(subDays(rowDateObj, 1), 'yyyy-MM-dd')
+          const { data: satRow } = await supabase
+            .from('order_deliveries')
+            .select('*')
+            .eq('order_id', orderId)
+            .eq('delivery_date', satStr)
+            .single()
+
+          if (satRow) {
+            await supabase
+              .from('order_deliveries')
+              .update({ status: 'scheduled', package_quantity: 2, delivery_note: null })
+              .eq('id', satRow.id)
+            unfrozenIds.add(satRow.id)
+          }
+          await supabase.from('order_deliveries').delete().eq('id', row.id)
+          if (!isBulkFrozen) packagesToRemove += 1
+        } else {
+          await supabase
+            .from('order_deliveries')
+            .update({ status: 'scheduled', delivery_note: null })
+            .eq('id', row.id)
+          unfrozenIds.add(row.id)
+          if (!isBulkFrozen) {
+            packagesToRemove += Math.max(1, Number(row.package_quantity || 1))
+          }
+        }
+      }
+
+      if (packagesToRemove > 0) {
+        const { data: tailRows } = await supabase
+          .from('order_deliveries')
+          .select('*')
+          .eq('order_id', orderId)
+          .eq('status', 'scheduled')
+          .order('delivery_date', { ascending: false })
+
+        for (const row of tailRows || []) {
+          if (packagesToRemove <= 0) break
+          if (unfrozenIds.has(row.id)) continue
+          const rowQty = Math.max(1, Number(row.package_quantity || 1))
+          if (rowQty > packagesToRemove) {
+            await supabase
+              .from('order_deliveries')
+              .update({ package_quantity: rowQty - packagesToRemove })
+              .eq('id', row.id)
+            packagesToRemove = 0
+          } else {
+            await supabase.from('order_deliveries').delete().eq('id', row.id)
+            packagesToRemove -= rowQty
+          }
+        }
+      }
+
+      const { data: remainingActive } = await supabase
+        .from('order_deliveries')
+        .select('delivery_date')
+        .eq('order_id', orderId)
+        .in('status', ['scheduled', 'preparing', 'delivered'])
+        .order('delivery_date', { ascending: false })
+        .limit(1)
+
+      const newEndDate = remainingActive?.[0]?.delivery_date || fromDate
+      await supabase
+        .from('orders')
+        .update({ estimated_end_date: newEndDate, status: 'active' })
+        .eq('id', orderId)
+
+      return NextResponse.json({
+        success: true,
+        unfrozenCount: toUnfreeze.length,
+        newEndDate,
+      })
+    }
+
     // 10. RESMİ TATİL / KOTA KAPATMA
     if (action === 'add_calendar_block') {
       const { blockedDate, reason, blockType } = payload

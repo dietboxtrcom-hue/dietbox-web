@@ -2072,38 +2072,78 @@ export default function AdminDashboardPage() {
                                 )}
 
                                 {card.status === 'frozen' && (
-                                  <button
-                                    type="button"
-                                    onClick={async () => {
-                                      if (
-                                        !confirm(
-                                          `${order.customer_name} için ${formatDateTR(
-                                            card.displayDate
-                                          )} dondurma işlemini geri alıp bu günü tekrar aktif etmek istiyor musunuz?`
+                                  <div className="mt-2 space-y-1">
+                                    <button
+                                      type="button"
+                                      onClick={async () => {
+                                        if (
+                                          !confirm(
+                                            `${order.customer_name} için ${formatDateTR(
+                                              card.displayDate
+                                            )} dondurma işlemini geri alıp bu günü tekrar aktif etmek istiyor musunuz?`
+                                          )
                                         )
-                                      )
-                                        return
+                                          return
 
-                                      const res = await fetch('/api/admin', {
-                                        method: 'POST',
-                                        headers: { 'Content-Type': 'application/json' },
-                                        body: JSON.stringify({
-                                          action: 'unfreeze_delivery_day',
-                                          payload: {
-                                            deliveryId: card.deliveryId,
-                                            orderId: order.id,
-                                            freezePart: card.freezePart,
-                                          },
-                                        }),
-                                      })
-                                      const data = await res.json()
-                                      if (res.ok) fetchAllData()
-                                      else alert(data.error || 'Geri alma başarısız.')
-                                    }}
-                                    className="mt-2 w-full bg-white hover:bg-amber-50 text-amber-800 border border-amber-300 text-[10.5px] font-extrabold py-1 rounded cursor-pointer transition"
-                                  >
-                                    Geri Al
-                                  </button>
+                                        const res = await fetch('/api/admin', {
+                                          method: 'POST',
+                                          headers: { 'Content-Type': 'application/json' },
+                                          body: JSON.stringify({
+                                            action: 'unfreeze_delivery_day',
+                                            payload: {
+                                              deliveryId: card.deliveryId,
+                                              orderId: order.id,
+                                              freezePart: card.freezePart,
+                                            },
+                                          }),
+                                        })
+                                        const data = await res.json()
+                                        if (res.ok) fetchAllData()
+                                        else alert(data.error || 'Geri alma başarısız.')
+                                      }}
+                                      className="w-full bg-white hover:bg-amber-50 text-amber-800 border border-amber-300 text-[10.5px] font-extrabold py-1 rounded cursor-pointer transition"
+                                    >
+                                      Geri Al
+                                    </button>
+
+                                    <button
+                                      type="button"
+                                      onClick={async () => {
+                                        if (
+                                          !confirm(
+                                            `${order.customer_name} için ${formatDateTR(
+                                              card.eligibilityDate
+                                            )} tarihinden itibaren dondurulmuş TÜM günleri geri alıp tekrar aktif etmek istiyor musunuz?`
+                                          )
+                                        )
+                                          return
+
+                                        const res = await fetch('/api/admin', {
+                                          method: 'POST',
+                                          headers: { 'Content-Type': 'application/json' },
+                                          body: JSON.stringify({
+                                            action: 'unfreeze_from_date',
+                                            payload: {
+                                              orderId: order.id,
+                                              fromDate: card.eligibilityDate,
+                                            },
+                                          }),
+                                        })
+                                        const data = await res.json()
+                                        if (res.ok) {
+                                          alert(
+                                            `${data.unfrozenCount} gün geri alındı ve tekrar aktif edildi.`
+                                          )
+                                          fetchAllData()
+                                        } else {
+                                          alert(data.error || 'Toplu geri alma başarısız.')
+                                        }
+                                      }}
+                                      className="w-full bg-amber-600 hover:bg-emerald-600 text-white text-[10px] font-bold py-1 px-1 rounded cursor-pointer transition"
+                                    >
+                                      Bu Tarihten İtibaren Geri Al
+                                    </button>
+                                  </div>
                                 )}
                               </div>
                             )

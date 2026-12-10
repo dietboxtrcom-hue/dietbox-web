@@ -97,8 +97,8 @@ function hasFixedDaysInTitle(title: string): boolean {
   return /\b\d+\s*(günlük|gunluk|gün|gun)\b/i.test(String(title || ''))
 }
 
-function isFixedCaloriePackage(order: any): boolean {
-  const t = String(order?.package_title || '').toLocaleLowerCase('tr-TR')
+function isFixedCaloriePackage(order: any, shortPackageTitle?: string): boolean {
+  const t = String(shortPackageTitle || order?.package_title || '').toLocaleLowerCase('tr-TR')
   if (!t) return false
 
   const fixedKeywords = [
@@ -218,32 +218,41 @@ export default function MemberTrackingBoard({
         ? differenceInCalendarDays(parseISO(o.estimated_end_date), parseISO(todayStr))
         : 999
 
+      const shortPackage = getShortPackageName(o.package_title || '')
       const dietitianSummary = extractDietitianAndCalorieNote(o)
-      const isFixedCalorie = isFixedCaloriePackage(o)
+      const isFixedCalorie = isFixedCaloriePackage(o, shortPackage)
       const normalizedSummary = normalizeSearchTR(dietitianSummary)
       const normalizedDietitianNote = normalizeSearchTR(o.dietitian_note)
       const normalizedTitle = normalizeSearchTR(o.package_title)
 
-      const hasCalorieNumber =
-        /\b(1000|1100|1200|1300|1400|1500|1600|1700|1800|2000|2200|2500|3000)\b/.test(
-          `${normalizedDietitianNote} ${normalizedSummary}`
-        )
+      const calorieRegex =
+        /\b(1000|1100|1200|1300|1400|1500|1600|1700|1800|2000|2200|2500|3000)\b/
 
-      const isPendingDietitian =
-        !hasCalorieNumber &&
+      const summaryHasCalorieNumber = calorieRegex.test(normalizedSummary)
+      const noteHasCalorieNumber = calorieRegex.test(normalizedDietitianNote)
+
+      const summarySaysPending =
+        !summaryHasCalorieNumber &&
         (normalizedSummary.includes('diyetisyen') ||
           normalizedSummary.includes('belirlesin') ||
           normalizedSummary.includes('belirlenecek') ||
-          normalizedSummary.includes('secsin') ||
-          normalizedDietitianNote.includes('diyetisyen') ||
-          normalizedDietitianNote.includes('belirlesin') ||
-          (!normalizedDietitianNote && normalizedTitle.includes('diyetisyen belirlesin')))
+          normalizedSummary.includes('secsin'))
 
-      const needsCalorie = !isFixedCalorie && (dietitianSummary === '-' || isPendingDietitian)
+      const isPendingDietitian =
+        summarySaysPending ||
+        (!summaryHasCalorieNumber &&
+          !noteHasCalorieNumber &&
+          (normalizedDietitianNote.includes('diyetisyen') ||
+            normalizedDietitianNote.includes('belirlesin') ||
+            (!normalizedDietitianNote && normalizedTitle.includes('diyetisyen belirlesin'))))
+
+      const needsCalorie =
+        summarySaysPending ||
+        (!isFixedCalorie && (dietitianSummary === '-' || isPendingDietitian))
 
       return {
         ...o,
-        shortPackage: getShortPackageName(o.package_title || ''),
+        shortPackage,
         previousShortPackage: o.previous_package_title
           ? getShortPackageName(o.previous_package_title)
           : '',
