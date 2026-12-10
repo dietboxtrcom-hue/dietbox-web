@@ -1872,6 +1872,11 @@ export default function AdminDashboardPage() {
                               {formatDateTR(order.estimated_end_date)}
                             </strong>
                           </p>
+                          {order.payment_fail_reason && (isPaytrFailed || isPendingPayment) && (
+                            <p className="text-[11px] font-bold text-red-700 bg-red-50 border border-red-200 rounded-lg px-2.5 py-1 mt-1.5 w-fit">
+                              {order.payment_fail_reason}
+                            </p>
+                          )}
                         </div>
                         <div className="flex flex-wrap items-center gap-2">
                           <span className="text-base font-extrabold text-emerald-700 mr-1">

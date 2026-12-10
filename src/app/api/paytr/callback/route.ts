@@ -13,6 +13,8 @@ export async function POST(request: Request) {
     const status = params.get('status') || ''
     const total_amount = params.get('total_amount') || ''
     const hash = params.get('hash') || ''
+    const failed_reason_code = params.get('failed_reason_code') || ''
+    const failed_reason_msg = params.get('failed_reason_msg') || ''
 
     const supabase = createAdminClient()
     const { data: posRow } = await supabase
@@ -43,7 +45,6 @@ export async function POST(request: Request) {
         ? `DB-${merchant_oid.slice(2)}`
         : merchant_oid
 
-    // Ana siparişi tüm mail alanlarıyla birlikte bul
     const { data: primaryOrders } = await supabase
       .from('orders')
       .select('*')
@@ -57,8 +58,7 @@ export async function POST(request: Request) {
     const primary = primaryOrders?.[0]
     const paidTotalTL = Number(total_amount || 0) / 100
 
-    // Çoklu sepet kontrolü: PayTR tutarı tek siparişten büyükse
-    // aynı müşterinin ±2 dk içindeki diğer bekleyen PayTR siparişlerini tutar tamamlanana kadar ekle
+    // Çoklu sepet kontrolü
     if (primary && paidTotalTL > Number(primary.grand_total || 0) + 0.5) {
       const baseTime = new Date(primary.created_at).getTime()
       const fromIso = new Date(baseTime - 2 * 60 * 1000).toISOString()
@@ -98,14 +98,18 @@ export async function POST(request: Request) {
 
     if (status === 'success') {
       if (orderIds.length > 0) {
-        // Sadece henüz onaylanmamış olanları seç (PayTR tekrar bildiriminde çift maili önler)
         const newlyPaidOrders = matchedOrders.filter(
           (o) => o.payment_status !== 'paid' || o.status === 'pending_payment'
         )
 
         await supabase
           .from('orders')
-          .update({ payment_status: 'paid', status: 'active', balance_due: 0 })
+          .update({
+            payment_status: 'paid',
+            status: 'active',
+            balance_due: 0,
+            payment_fail_reason: null,
+          })
           .in('id', orderIds)
 
         await supabase
@@ -114,7 +118,6 @@ export async function POST(request: Request) {
           .in('order_id', orderIds)
           .eq('status', 'pending_payment')
 
-        // Müşteri + Admin onay e-postalarını gönder (mail hatası PayTR OK cevabını bozmasın)
         for (const ord of newlyPaidOrders) {
           try {
             await sendOrderEmails({
@@ -139,9 +142,17 @@ export async function POST(request: Request) {
       }
     } else {
       if (orderIds.length > 0) {
+        const failReasonText = failed_reason_msg
+          ? `PayTR Reddi (Kod #${failed_reason_code || '-'}): ${failed_reason_msg}`
+          : `PayTR Ödeme Başarısız (Kod #${failed_reason_code || '-'})`
+
         await supabase
           .from('orders')
-          .update({ payment_status: 'failed', status: 'cancelled' })
+          .update({
+            payment_status: 'failed',
+            status: 'cancelled',
+            payment_fail_reason: failReasonText,
+          })
           .in('id', orderIds)
           .eq('status', 'pending_payment')
 
@@ -150,6 +161,15 @@ export async function POST(request: Request) {
           .update({ status: 'cancelled' })
           .in('order_id', orderIds)
           .eq('status', 'pending_payment')
+
+        // WooCommerce gibi sipariş notlarına da otomatik ekle
+        const noteRows = orderIds.map((oid) => ({
+          order_id: oid,
+          note_type: 'internal',
+          content: failReasonText,
+          created_by: 'PayTR Sistem',
+        }))
+        await supabase.from('order_notes').insert(noteRows)
       }
     }
 
