@@ -876,7 +876,7 @@ export async function POST(request: Request) {
 
           await supabase
             .from('order_deliveries')
-            .update({ status: 'holiday_shifted' })
+            .delete()
             .eq('id', item.id)
 
           let cursorDate = allDeliveries?.[0]?.delivery_date || blockedDate
