@@ -174,6 +174,7 @@ function extractCalorieNumber(order: any): number {
   const match = combined.match(/\b(1000|1100|1200|1300|1400|1500|1600|1700|1800|2000|2200|2500|3000)\b/)
   return match ? Number(match[1]) : 9999
 }
+
 function getSensitivitySortRank(order: any): number {
   const text = `${order?.package_title || ''} ${order?.special_ops_note || ''} ${order?.order_note || ''}`.toLocaleLowerCase('tr-TR')
   if (text.includes('süt ürünsüz') || text.includes('sut urunsuz')) return 0
@@ -339,14 +340,90 @@ function cleanAllergenNoteForKitchen(rawNote?: string | null): string {
   return foodChunks.length > 0 ? foodChunks.join(' | ') : '-'
 }
 
-export function extractCustomizationNote(order: any, deliveryNote?: string | null): string {
+// Seçilen tarihten önce bu sipariş için teslim edilmiş / planlanmış aktif paket sayısını bulur
+function getPriorPackageCountForOrder(
+  order: any,
+  selectedDate: string,
+  allDeliveries: any[] = []
+): number {
+  const orderId = String(order?.id || '')
+  const targetDateStr = String(selectedDate || '').slice(0, 10)
+  if (!orderId || !targetDateStr) return 0
+
+  if (Array.isArray(allDeliveries) && allDeliveries.length > 0) {
+    const orderRows = allDeliveries.filter(
+      (d) => String(d?.order_id || d?.orders?.id || '') === orderId
+    )
+    if (orderRows.length > 0) {
+      const activeStatuses = new Set(['scheduled', 'preparing', 'delivered'])
+      return orderRows.reduce((sum, d) => {
+        const dDate = String(d?.delivery_date || '').slice(0, 10)
+        const st = String(d?.status || '').toLowerCase()
+        if (dDate && dDate < targetDateStr && activeStatuses.has(st)) {
+          return sum + Math.max(1, Number(d?.package_quantity || 1))
+        }
+        return sum
+      }, 0)
+    }
+  }
+
+  // Fallback: allDeliveries boş geldiyse start_date üzerinden gün farkı
+  if (order?.start_date) {
+    const startStr = String(order.start_date).slice(0, 10)
+    if (targetDateStr <= startStr) return 0
+    try {
+      const diff = differenceInCalendarDays(parseISO(targetDateStr), parseISO(startStr))
+      return Math.max(0, diff)
+    } catch {
+      return 0
+    }
+  }
+
+  return 0
+}
+
+export function extractCustomizationNote(
+  order: any,
+  deliveryNote?: string | null,
+  options?: { packageDayIndex?: number }
+): string {
   const parts: string[] = []
   const rawTitle = String(order?.package_title || '')
   const lowerAll = `${rawTitle} ${order?.special_ops_note || ''} ${order?.order_note || ''}`.toLocaleLowerCase('tr-TR')
+  const packageDayIndex = options?.packageDayIndex
 
-  const bracketMatch = rawTitle.match(/\[(.*?)\]/)
-  if (bracketMatch?.[1]) {
-    parts.push(bracketMatch[1].trim())
+  // [Süt Ürünsüz • 1x Power Shot (50 ml) • 4x Ginger Shot (50 ml)] içindeki öğeleri ayrıştır:
+  // - Kalıcı özelleştirmeler (Süt Ürünsüz, Kahvaltısız vb.) her gün çıkar
+  // - Adetli ek ürünler (Nx ...) sadece ilk N paket gününde günde "1x ..." olarak çıkar
+  const bracketMatches = Array.from(rawTitle.matchAll(/\[(.*?)\]/g))
+  const bracketTokens: string[] = []
+  bracketMatches.forEach((m) => {
+    if (m[1]) {
+      m[1]
+        .split(/[•|]/)
+        .map((t) => t.trim())
+        .filter(Boolean)
+        .forEach((t) => bracketTokens.push(t))
+    }
+  })
+
+  if (bracketTokens.length > 0) {
+    const resolvedTokens: string[] = []
+    bracketTokens.forEach((token) => {
+      const addonMatch = token.match(/^(\d+)\s*[xX×]\s*(.+)$/)
+      if (addonMatch && typeof packageDayIndex === 'number' && packageDayIndex >= 1) {
+        const totalCount = Number(addonMatch[1]) || 0
+        const addonName = addonMatch[2].trim()
+        if (packageDayIndex <= totalCount) {
+          resolvedTokens.push(`1x ${addonName}`)
+        }
+      } else {
+        resolvedTokens.push(token)
+      }
+    })
+    if (resolvedTokens.length > 0) {
+      parts.push(resolvedTokens.join(' • '))
+    }
   }
 
   // Ofis paketi öğün detayı (gerçekten belirtilmişse yaz, yoksa uydurma)
@@ -559,6 +636,7 @@ export async function exportStyledDispatchExcel(
     const phaseLabel = get21DayPhaseInfo(item, selectedDate).label
     const displayPkg = phaseLabel ? `${shortPkg} (${phaseLabel})` : shortPkg
     const deliveryNote = String(item.delivery_note || '').trim()
+    const priorPackageCount = getPriorPackageCountForOrder(order, selectedDate, allDeliveries)
 
     return {
       orderId,
@@ -566,7 +644,9 @@ export async function exportStyledDispatchExcel(
       customerName: String(order.customer_name || '-'),
       displayPkg,
       dietitianInfo: extractDietitianAndCalorieNote(order),
-      customInfo: extractCustomizationNote(order, deliveryNote),
+      customInfo: extractCustomizationNote(order, deliveryNote, {
+        packageDayIndex: priorPackageCount + 1,
+      }),
       allergenNote: cleanAllergenNoteForKitchen(order.order_note),
       qty,
     }
@@ -674,8 +754,8 @@ export async function exportStyledDispatchExcel(
     const qty = Math.max(1, Number(item.package_quantity || 1))
     const dietitianInfo = extractDietitianAndCalorieNote(order)
     const deliveryNote = String(item.delivery_note || '').trim()
-    const customInfo = extractCustomizationNote(order, deliveryNote)
     const allergenNote = cleanAllergenNoteForKitchen(order.order_note)
+    const priorPackageCount = getPriorPackageCountForOrder(order, selectedDate, allDeliveries)
 
     const pkgChanged = isRecentlyChanged(order, 'package', selectedDate, allDeliveries)
     const calChanged = isRecentlyChanged(order, 'calorie', selectedDate, allDeliveries)
@@ -686,6 +766,8 @@ export async function exportStyledDispatchExcel(
 
     for (let copyIdx = 0; copyIdx < qty; copyIdx++) {
       const isThisCopyNew = Boolean(prevSnapshot) && (!prevRow || copyIdx >= prevRow.qty)
+      const packageDayIndex = priorPackageCount + copyIdx + 1
+      const customInfo = extractCustomizationNote(order, deliveryNote, { packageDayIndex })
 
       const row = ws.addRow([
         toUpperTR(isThisCopyNew ? '1 PAKET\n(YENİ)' : '1 PAKET'),
