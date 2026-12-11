@@ -32,6 +32,11 @@ const PROGRAM_OPTIONS = [
   { key: 'vejetaryen', label: 'Vejetaryen / Vegan' },
   { key: 'ketojenik', label: 'Ketojenik Diyet' },
   { key: 'sporcu', label: 'Sporcu Beslenme' },
+  { key: 'kati_sivi_detoks', label: 'Katı Sıvı Detoks (3 / 5 / 7 Gün)' },
+  { key: 'sivi_detoks', label: 'Sıvı Detoks / Juice' },
+  { key: 'bahar_detoks', label: 'Bahar / Yaz / Hafifleme Detoksu' },
+  { key: 'corba_detoks', label: 'Çorba Detoks' },
+  { key: 'detoks_genel', label: 'Detoks (Genel)' },
 ]
 
 interface RecipientRow {

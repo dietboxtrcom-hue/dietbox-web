@@ -47,6 +47,7 @@ async function appendPackagesToOrder({
   excludedDays,
   packagesToAdd,
   skipMergeDate,
+  dailyBatchSize = 1,
 }: {
   supabase: ReturnType<typeof createAdminClient>
   orderId: string
@@ -55,6 +56,7 @@ async function appendPackagesToOrder({
   excludedDays: number[]
   packagesToAdd: number
   skipMergeDate?: string
+  dailyBatchSize?: number
 }): Promise<string | null> {
   let remainingQty = Math.max(0, Number(packagesToAdd || 0))
   if (remainingQty <= 0) return null
@@ -102,10 +104,11 @@ async function appendPackagesToOrder({
       excludedDays
     )
     const nextIsSat = isSaturday(parseISO(nextDate))
+    const safeBatch = Math.max(1, Number(dailyBatchSize || 1))
     const putQty =
       nextIsSat && scheduleType === 'every_day_sat_double'
-        ? Math.min(2, remainingQty)
-        : 1
+        ? Math.min(safeBatch * 2, remainingQty)
+        : Math.min(safeBatch, remainingQty)
 
     const { error: insErr } = await supabase.from('order_deliveries').insert({
       order_id: orderId,
@@ -610,6 +613,11 @@ export async function POST(request: Request) {
         packagesToAppend = Math.max(1, Number(targetDelivery.package_quantity || 1))
       }
 
+      const targetIsSat = isSaturday(parseISO(targetDelivery.delivery_date))
+      const inferredDailyBatch = !targetIsSat
+        ? Math.max(1, Number(targetDelivery.package_quantity || 1))
+        : 1
+
       const newEndDate =
         (await appendPackagesToOrder({
           supabase,
@@ -619,6 +627,7 @@ export async function POST(request: Request) {
           excludedDays,
           packagesToAdd: packagesToAppend,
           skipMergeDate: targetDelivery.delivery_date,
+          dailyBatchSize: inferredDailyBatch,
         })) || order.estimated_end_date
 
       await supabase.from('orders').update({ estimated_end_date: newEndDate }).eq('id', orderId)

@@ -19,6 +19,11 @@ export const WEEKLY_MENU_PROGRAMS: WeeklyMenuOption[] = [
   { key: 'vejetaryen', label: 'Vejetaryen / Vegan' },
   { key: 'ketojenik', label: 'Ketojenik Diyet' },
   { key: 'sporcu', label: 'Sporcu Beslenme' },
+  { key: 'kati_sivi_detoks', label: 'Katı Sıvı Detoks (3 / 5 / 7 Gün)' },
+  { key: 'sivi_detoks', label: 'Sıvı Detoks / Juice' },
+  { key: 'bahar_detoks', label: 'Bahar / Yaz / Hafifleme Detoksu' },
+  { key: 'corba_detoks', label: 'Çorba Detoks' },
+  { key: 'detoks_genel', label: 'Detoks (Genel)' },
 ]
 
 export interface ParsedMenuRow {
@@ -56,11 +61,28 @@ function normalizeTR(val: string): string {
 export function detectProgramKeyFromFilename(filename: string): string {
   const s = normalizeTR(filename).replace(/\.docx$/i, '')
 
-  // 21 Günlük 1 / 2 / 3. Hafta
-  if (s.includes('21')) {
+  // 21 Günlük 1 / 2 / 3. Hafta ("21 ARALIK 2026" gibi tarih adlarıyla karışmasın)
+  const isDate21 =
+    /\b21\s*(ocak|subat|mart|nisan|mayis|haziran|temmuz|agustos|eylul|ekim|kasim|aralik)\b/.test(s)
+  if (s.includes('21') && !isDate21) {
     if (/2\s*\.?\s*hafta|,\s*2\b/.test(s)) return '21_hafta_2'
     if (/3\s*\.?\s*hafta|,\s*3\b/.test(s)) return '21_hafta_3'
     return '21_hafta_1'
+  }
+
+  // Detoks menüleri
+  if (s.includes('kati') && (s.includes('sivi') || s.includes('detoks') || s.includes('detox'))) {
+    return 'kati_sivi_detoks'
+  }
+  if (s.includes('corba')) return 'corba_detoks'
+  if (s.includes('bahar') || s.includes('yaz detoks') || s.includes('hafifleme')) {
+    return 'bahar_detoks'
+  }
+  if (s.includes('juice') || (s.includes('sivi') && (s.includes('detoks') || s.includes('detox')))) {
+    return 'sivi_detoks'
+  }
+  if (s.includes('detoks') || s.includes('detox')) {
+    return 'detoks_genel'
   }
 
   if (s.includes('glutensiz')) return 'glutensiz'
@@ -163,7 +185,9 @@ function getMondayOfWeekUTC(d: Date): Date {
 
 // Bir siparişi (ve 21 Günlük ise hangi haftasında olduğunu) ilgili program_key ile eşleştirir
 export function resolveOrderProgramKey(order: any, weekStartDate: string): string | null {
-  const title = normalizeTR(order?.package_title || '')
+  const rawTitle = String(order?.package_title || '')
+  // [Süt Ürünsüz • 1x Ginger Shot] gibi ek ürün parantezini temizleyip ana pakete bak
+  const title = normalizeTR(rawTitle.replace(/\[.*?\]/g, ''))
   if (!title) return null
 
   // Ek ürün / tekil kavanoz / shot siparişlerine haftalık menü gönderme
@@ -201,6 +225,21 @@ export function resolveOrderProgramKey(order: any, weekStartDate: string): strin
       weekNum = weeksDiff <= 0 ? 3 : Math.min(3, Math.max(1, weeksDiff))
     }
     return `21_hafta_${weekNum}`
+  }
+
+  // Detoks paketleri
+  if (title.includes('kati') && (title.includes('sivi') || title.includes('detoks') || title.includes('detox'))) {
+    return 'kati_sivi_detoks'
+  }
+  if (title.includes('corba')) return 'corba_detoks'
+  if (title.includes('bahar') || title.includes('yaz detoks') || title.includes('hafifleme')) {
+    return 'bahar_detoks'
+  }
+  if (title.includes('juice') || (title.includes('sivi') && (title.includes('detoks') || title.includes('detox')))) {
+    return 'sivi_detoks'
+  }
+  if (title.includes('detoks') || title.includes('detox')) {
+    return 'detoks_genel'
   }
 
   if (title.includes('ofis') || title.includes('office')) return 'ofis'

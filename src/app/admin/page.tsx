@@ -109,6 +109,16 @@ function slugifyTR(text: string) {
     .replace(/^-+|-+$/g, '')
 }
 
+function normalizeSearchTR(val?: string | null): string {
+  return String(val || '')
+    .replace(/İ/g, 'i')
+    .replace(/I/g, 'i')
+    .replace(/ı/g, 'i')
+    .toLocaleLowerCase('tr-TR')
+    .replace(/\u0307/g, '')
+    .trim()
+}
+
 function formatDateTR(dateStr?: string | null): string {
   if (!dateStr) return '-'
   try {
@@ -609,7 +619,7 @@ export default function AdminDashboardPage() {
   }, [orders, nonArchivedOrders])
 
   const filteredAndSortedOrders = useMemo(() => {
-    const q = orderSearch.trim().toLowerCase()
+    const q = normalizeSearchTR(orderSearch)
     const filtered = orders.filter((o) => {
       if (orderStatusFilter === 'archived') {
         if (!o.is_archived) return false
@@ -619,13 +629,13 @@ export default function AdminDashboardPage() {
       }
       if (!q) return true
       return (
-        (o.order_number || '').toLowerCase().includes(q) ||
-        (o.customer_name || '').toLowerCase().includes(q) ||
-        (o.customer_phone || '').toLowerCase().includes(q) ||
-        (o.customer_email || '').toLowerCase().includes(q) ||
-        (o.package_title || '').toLowerCase().includes(q) ||
-        (o.district_name || '').toLowerCase().includes(q) ||
-        (o.neighborhood_name || '').toLowerCase().includes(q)
+        normalizeSearchTR(o.order_number).includes(q) ||
+        normalizeSearchTR(o.customer_name).includes(q) ||
+        normalizeSearchTR(o.customer_phone).includes(q) ||
+        normalizeSearchTR(o.customer_email).includes(q) ||
+        normalizeSearchTR(o.package_title).includes(q) ||
+        normalizeSearchTR(o.district_name).includes(q) ||
+        normalizeSearchTR(o.neighborhood_name).includes(q)
       )
     })
 
@@ -778,17 +788,17 @@ export default function AdminDashboardPage() {
   }, [nonArchivedOrders, profiles, dailyDispatchList])
 
   const filteredAndSortedCustomers = useMemo(() => {
-    const q = customerSearch.trim().toLowerCase()
+    const q = normalizeSearchTR(customerSearch)
     const filtered = stats.customers.filter((c) => {
       if (customerFilter === 'with_orders' && (c.orderCount || 0) === 0) return false
       if (customerFilter === 'no_orders' && (c.orderCount || 0) > 0) return false
       if (!q) return true
       return (
-        (c.name || '').toLowerCase().includes(q) ||
-        (c.phone || '').toLowerCase().includes(q) ||
-        (c.email || '').toLowerCase().includes(q) ||
-        (c.district || '').toLowerCase().includes(q) ||
-        (c.neighborhood || '').toLowerCase().includes(q)
+        normalizeSearchTR(c.name).includes(q) ||
+        normalizeSearchTR(c.phone).includes(q) ||
+        normalizeSearchTR(c.email).includes(q) ||
+        normalizeSearchTR(c.district).includes(q) ||
+        normalizeSearchTR(c.neighborhood).includes(q)
       )
     })
 

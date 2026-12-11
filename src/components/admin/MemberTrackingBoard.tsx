@@ -2,7 +2,7 @@
 'use client'
 
 import { useMemo, useState } from 'react'
-import { differenceInCalendarDays, format, parseISO } from 'date-fns'
+import { addDays, differenceInCalendarDays, format, parseISO } from 'date-fns'
 import { formatTRY } from '@/lib/pricing-engine'
 import { getShortPackageName, extractDietitianAndCalorieNote } from '@/lib/dispatch-excel'
 import {
@@ -20,6 +20,7 @@ import {
   X,
   Save,
   Trash2,
+  Play,
 } from 'lucide-react'
 
 interface Props {
@@ -193,6 +194,18 @@ export default function MemberTrackingBoard({
   const [tempAddrText, setTempAddrText] = useState('')
   const [tempAddrNote, setTempAddrNote] = useState('')
   const [applyingTempAddr, setApplyingTempAddr] = useState(false)
+
+  // Kalıcı donduranı geri başlatma modalı
+  const [resumeOrder, setResumeOrder] = useState<any | null>(null)
+  const [resumeStartDate, setResumeStartDate] = useState('')
+  const [resumeDays, setResumeDays] = useState('')
+  const [resumeScheduleType, setResumeScheduleType] = useState('every_day_sat_double')
+  const [resuming, setResuming] = useState(false)
+
+  // Düzenle modalında teslimat planı değiştirme
+  const [showChangeSchedule, setShowChangeSchedule] = useState(false)
+  const [targetScheduleType, setTargetScheduleType] = useState('every_day_sat_double')
+  const [changingSchedule, setChangingSchedule] = useState(false)
 
   const todayStr = format(new Date(), 'yyyy-MM-dd')
 
@@ -381,6 +394,8 @@ export default function MemberTrackingBoard({
     setConvertTargetPkg('')
     setConvertDays(String(order.remainingDays || order.duration_days || ''))
     setShowTempAddress(false)
+    setShowChangeSchedule(false)
+    setTargetScheduleType(order.delivery_schedule_type || 'every_day_sat_double')
     setTempAddrMode('weekends')
     setTempAddrDate('')
     setSelectedTempDates([])
@@ -611,6 +626,107 @@ export default function MemberTrackingBoard({
       }),
     })
     if (res.ok) await onRefresh()
+  }
+
+  const openResumeModal = (order: any) => {
+    const noteMatch = String(order.special_ops_note || '').match(/(\d+)\s*gün/i)
+    const suggestedDays = noteMatch
+      ? Number(noteMatch[1])
+      : order.frozenCount > 0
+      ? order.frozenCount
+      : Number(order.duration_days || 1)
+
+    setResumeOrder(order)
+    setResumeStartDate(format(addDays(new Date(), 1), 'yyyy-MM-dd'))
+    setResumeDays(String(suggestedDays))
+    setResumeScheduleType(order.delivery_schedule_type || 'every_day_sat_double')
+  }
+
+  const handleResumeFrozenOrder = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!resumeOrder) return
+    const daysNum = parseInt(resumeDays, 10)
+    if (!daysNum || daysNum < 1) {
+      alert('Geçerli bir kalan gün sayısı girin.')
+      return
+    }
+    setResuming(true)
+    try {
+      const res = await fetch('/api/admin/operations', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'resume_frozen_order',
+          payload: {
+            orderId: resumeOrder.id,
+            startDate: resumeStartDate,
+            remainingDays: daysNum,
+            deliveryScheduleType: resumeScheduleType,
+          },
+        }),
+      })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) {
+        alert(data.error || 'Sipariş geri başlatılamadı.')
+        return
+      }
+      alert(
+        `${resumeOrder.customer_name} tekrar aktifleştirildi!\nYeni Bitiş Tarihi: ${formatDateTR(
+          data.estimatedEndDate
+        )}`
+      )
+      setResumeOrder(null)
+      await onRefresh()
+    } finally {
+      setResuming(false)
+    }
+  }
+
+  const handleAdminChangeSchedule = async () => {
+    if (!editingOrder) return
+    if (
+      !confirm(
+        `Bu siparişin kalan tüm gelecek günleri "${
+          SCHEDULE_LABELS[targetScheduleType] || targetScheduleType
+        }" planına göre yeniden dizilsin mi?`
+      )
+    ) {
+      return
+    }
+    setChangingSchedule(true)
+    try {
+      const res = await fetch('/api/admin/operations', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'change_delivery_schedule',
+          payload: {
+            orderId: editingOrder.id,
+            newScheduleType: targetScheduleType,
+          },
+        }),
+      })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) {
+        alert(data.error || 'Teslimat planı değiştirilemedi.')
+        return
+      }
+      alert(
+        `Teslimat planı güncellendi!\nYeni Bitiş Tarihi: ${formatDateTR(data.estimatedEndDate)}`
+      )
+      setEditingOrder((prev: any) =>
+        prev
+          ? {
+              ...prev,
+              delivery_schedule_type: targetScheduleType,
+              estimated_end_date: data.estimatedEndDate,
+            }
+          : prev
+      )
+      await onRefresh()
+    } finally {
+      setChangingSchedule(false)
+    }
   }
 
   const isSelectedConvertPkgFixed = hasFixedDaysInTitle(convertTargetPkg)
@@ -890,13 +1006,24 @@ export default function MemberTrackingBoard({
                   </td>
 
                   <td className="p-3 text-right">
-                    <button
-                      type="button"
-                      onClick={() => openEditModal(o)}
-                      className="bg-slate-900 hover:bg-emerald-600 text-white text-[11px] font-bold px-3 py-1.5 rounded-lg inline-flex items-center gap-1 cursor-pointer transition"
-                    >
-                      <Edit3 className="w-3.5 h-3.5" /> Düzenle
-                    </button>
+                    <div className="inline-flex items-center gap-1.5 justify-end">
+                      {o.status === 'frozen' && (
+                        <button
+                          type="button"
+                          onClick={() => openResumeModal(o)}
+                          className="bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold px-3 py-1.5 rounded-lg inline-flex items-center gap-1 cursor-pointer transition"
+                        >
+                          <Play className="w-3.5 h-3.5" /> Geri Başlat
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => openEditModal(o)}
+                        className="bg-slate-900 hover:bg-emerald-600 text-white text-[11px] font-bold px-3 py-1.5 rounded-lg inline-flex items-center gap-1 cursor-pointer transition"
+                      >
+                        <Edit3 className="w-3.5 h-3.5" /> Düzenle
+                      </button>
+                    </div>
                   </td>
                 </tr>
               )
@@ -957,7 +1084,52 @@ export default function MemberTrackingBoard({
                 <MapPin className="w-3.5 h-3.5" />
                 Hafta Sonu / Özel Gün Adresi &amp; Notu
               </button>
+
+              {editingOrder.status === 'active' && (
+                <button
+                  type="button"
+                  onClick={() => setShowChangeSchedule((prev) => !prev)}
+                  className={`px-3.5 py-2 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 border cursor-pointer transition ${
+                    showChangeSchedule
+                      ? 'bg-emerald-600 text-white border-emerald-600'
+                      : 'bg-emerald-50 text-emerald-800 border-emerald-200 hover:bg-emerald-100'
+                  }`}
+                >
+                  <CalendarClock className="w-3.5 h-3.5" />
+                  Teslimat Planını Değiştir
+                </button>
+              )}
             </div>
+
+            {showChangeSchedule && (
+              <div className="bg-emerald-50/70 border border-emerald-200 rounded-2xl p-4 space-y-3">
+                <span className="block text-xs font-extrabold text-emerald-950">
+                  Kalan Günlerin Teslimat Planını Değiştir (H.Sonu Hariç ↔ Dahil)
+                </span>
+                <div className="flex flex-col sm:flex-row gap-2">
+                  <select
+                    value={targetScheduleType}
+                    onChange={(e) => setTargetScheduleType(e.target.value)}
+                    className="flex-1 border border-emerald-300 bg-white rounded-xl px-3 py-2 text-xs font-bold"
+                  >
+                    <option value="every_day_sat_double">Her Gün (H.Sonu Dahil • Cmt 2 Paket)</option>
+                    <option value="except_sunday">Pazar Hariç (Pzt - Cmt 1 Paket)</option>
+                    <option value="weekdays_only">Hafta Sonu Hariç (Pzt - Cuma)</option>
+                  </select>
+                  <button
+                    type="button"
+                    disabled={changingSchedule}
+                    onClick={handleAdminChangeSchedule}
+                    className="bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-bold px-4 py-2 rounded-xl cursor-pointer transition"
+                  >
+                    {changingSchedule ? 'Güncelleniyor...' : 'Planı Uygula'}
+                  </button>
+                </div>
+                <p className="text-[11px] text-emerald-800">
+                  Mevcut Plan: <strong>{SCHEDULE_LABELS[editingOrder.delivery_schedule_type] || 'H.Sonu Dahil'}</strong>. Kalan paket sayısı korunarak yeni plana göre takvim otomatik yeniden dizilir.
+                </p>
+              </div>
+            )}
 
             {showConvertPackage && (
               <div className="bg-purple-50/70 border border-purple-200 rounded-2xl p-4 space-y-3">
@@ -1411,6 +1583,97 @@ export default function MemberTrackingBoard({
               >
                 <Save className="w-4 h-4" />
                 {savingEdit ? 'Kaydediliyor...' : 'Kaydet'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* KALICI DONDURANI GERİ BAŞLATMA MODALI */}
+      {resumeOrder && (
+        <div className="fixed inset-0 bg-slate-950/70 z-50 flex items-center justify-center p-4">
+          <form
+            onSubmit={handleResumeFrozenOrder}
+            className="bg-white rounded-3xl max-w-md w-full p-6 space-y-4 shadow-2xl"
+          >
+            <div className="flex items-center justify-between border-b border-slate-200 pb-3">
+              <div>
+                <h3 className="font-extrabold text-slate-900">Dondurulmuş Üyeyi Geri Başlat</h3>
+                <p className="text-xs text-slate-500">
+                  {resumeOrder.customer_name} • {resumeOrder.order_number}
+                </p>
+              </div>
+              <button type="button" onClick={() => setResumeOrder(null)} className="cursor-pointer">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {resumeOrder.special_ops_note && (
+              <div className="bg-amber-50 border border-amber-200 rounded-xl p-3 text-xs font-semibold text-amber-900">
+                Not: {resumeOrder.special_ops_note}
+              </div>
+            )}
+
+            <div className="space-y-3">
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">
+                  Yeni Başlangıç Tarihi *
+                </label>
+                <input
+                  type="date"
+                  required
+                  value={resumeStartDate}
+                  onChange={(e) => setResumeStartDate(e.target.value)}
+                  className="w-full border border-slate-300 rounded-xl px-3.5 py-2 text-xs font-bold"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">
+                  Kalan Gün Sayısı *
+                </label>
+                <input
+                  type="number"
+                  min={1}
+                  max={180}
+                  required
+                  value={resumeDays}
+                  onChange={(e) => setResumeDays(e.target.value)}
+                  className="w-full border border-emerald-400 rounded-xl px-3.5 py-2 text-xs font-extrabold text-emerald-900"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">
+                  Teslimat Planı
+                </label>
+                <select
+                  value={resumeScheduleType}
+                  onChange={(e) => setResumeScheduleType(e.target.value)}
+                  className="w-full border border-slate-300 rounded-xl px-3.5 py-2 text-xs font-bold"
+                >
+                  <option value="every_day_sat_double">Her Gün (H.Sonu Dahil • Cmt 2 Paket)</option>
+                  <option value="except_sunday">Pazar Hariç (Pzt - Cmt 1 Paket)</option>
+                  <option value="weekdays_only">Hafta Sonu Hariç (Pzt - Cuma)</option>
+                </select>
+              </div>
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setResumeOrder(null)}
+                className="px-4 py-2 rounded-xl border border-slate-300 text-xs font-bold cursor-pointer"
+              >
+                Vazgeç
+              </button>
+              <button
+                type="submit"
+                disabled={resuming}
+                className="bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white font-bold px-5 py-2 rounded-xl text-xs inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <Play className="w-3.5 h-3.5" />
+                {resuming ? 'Başlatılıyor...' : 'Üyeyi Aktifleştir'}
               </button>
             </div>
           </form>

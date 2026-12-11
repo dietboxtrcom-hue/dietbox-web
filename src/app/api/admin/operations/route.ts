@@ -2,6 +2,8 @@
 import { NextResponse } from 'next/server'
 import { addDays, format, getDay, isSaturday, isSunday, parseISO, subDays } from 'date-fns'
 import { createAdminClient } from '@/lib/supabase/server'
+import { getFreezeEligibility } from '@/lib/calendar-engine'
+import { getAdminSessionFromRequest } from '@/lib/admin-auth'
 
 function buildScheduleWithExclusions(
   startDateStr: string,
@@ -562,6 +564,259 @@ export async function POST(request: Request) {
       const { error } = await supabase.from('addon_products').delete().eq('id', id)
       if (error) return NextResponse.json({ error: error.message }, { status: 500 })
       return NextResponse.json({ success: true })
+    }
+
+    // 5. KALICI DONDURAN ÜYEYİ YENİ TARİHTEN GERİ BAŞLAT (Sadece Admin)
+    if (action === 'resume_frozen_order') {
+      const adminSession = await getAdminSessionFromRequest(request)
+      if (!adminSession) {
+        return NextResponse.json({ error: 'Yetkisiz erişim.' }, { status: 401 })
+      }
+
+      const {
+        orderId,
+        startDate,
+        remainingDays,
+        deliveryScheduleType,
+      } = payload as {
+        orderId: string
+        startDate: string
+        remainingDays: number
+        deliveryScheduleType?: string
+      }
+
+      const daysNum = Math.max(1, Number(remainingDays) || 0)
+      if (!orderId || !startDate || daysNum < 1) {
+        return NextResponse.json(
+          { error: 'Sipariş ID, yeni başlangıç tarihi ve kalan gün sayısı zorunludur.' },
+          { status: 400 }
+        )
+      }
+
+      const { data: order, error: ordFetchErr } = await supabase
+        .from('orders')
+        .select('*')
+        .eq('id', orderId)
+        .single()
+
+      if (ordFetchErr || !order) {
+        return NextResponse.json({ error: 'Sipariş bulunamadı.' }, { status: 404 })
+      }
+
+      const scheduleType =
+        deliveryScheduleType || order.delivery_schedule_type || 'every_day_sat_double'
+      const excludedDays = Array.isArray(order.excluded_weekdays)
+        ? order.excluded_weekdays.map(Number)
+        : []
+
+      const { data: blocks } = await supabase
+        .from('calendar_blocks')
+        .select('blocked_date')
+        .eq('block_type', 'holiday')
+      const holidayDates = (blocks || []).map((b) => b.blocked_date)
+
+      // Aynı tarihten itibaren daha önce bırakılmış eski frozen/scheduled satır varsa çakışmasın
+      await supabase
+        .from('order_deliveries')
+        .delete()
+        .eq('order_id', orderId)
+        .in('status', ['frozen', 'scheduled'])
+        .gte('delivery_date', startDate)
+
+      const { deliveries: newDeliveries, estimatedEndDate } = buildScheduleWithExclusions(
+        startDate,
+        daysNum,
+        scheduleType,
+        excludedDays,
+        holidayDates
+      )
+
+      if (newDeliveries.length > 0) {
+        const { error: insErr } = await supabase.from('order_deliveries').insert(
+          newDeliveries.map((d) => ({
+            order_id: orderId,
+            delivery_date: d.delivery_date,
+            package_quantity: d.package_quantity,
+            status: 'scheduled',
+          }))
+        )
+        if (insErr) {
+          return NextResponse.json({ error: insErr.message }, { status: 500 })
+        }
+      }
+
+      const { error: updErr } = await supabase
+        .from('orders')
+        .update({
+          status: 'active',
+          delivery_schedule_type: scheduleType,
+          estimated_end_date: estimatedEndDate,
+        })
+        .eq('id', orderId)
+
+      if (updErr) {
+        return NextResponse.json({ error: updErr.message }, { status: 500 })
+      }
+
+      return NextResponse.json({
+        success: true,
+        estimatedEndDate,
+        totalDeliveryDays: newDeliveries.length,
+      })
+    }
+
+    // 6. TESLİMAT PLANINI DEĞİŞTİR (Hafta Sonu Hariç <-> Dahil / Pazar Hariç)
+    if (action === 'change_delivery_schedule') {
+      const { orderId, newScheduleType } = payload as {
+        orderId: string
+        newScheduleType: 'every_day_sat_double' | 'except_sunday' | 'weekdays_only'
+      }
+
+      if (
+        !orderId ||
+        !['every_day_sat_double', 'except_sunday', 'weekdays_only'].includes(newScheduleType)
+      ) {
+        return NextResponse.json(
+          { error: 'Geçerli bir sipariş ve teslimat planı seçin.' },
+          { status: 400 }
+        )
+      }
+
+      const adminSession = await getAdminSessionFromRequest(request)
+      const isAdmin = Boolean(adminSession)
+
+      const { data: order, error: ordErr } = await supabase
+        .from('orders')
+        .select('*')
+        .eq('id', orderId)
+        .single()
+
+      if (ordErr || !order) {
+        return NextResponse.json({ error: 'Sipariş bulunamadı.' }, { status: 404 })
+      }
+
+      const todayStr = format(new Date(), 'yyyy-MM-dd')
+      const { data: futureScheduled, error: delFetchErr } = await supabase
+        .from('order_deliveries')
+        .select('*')
+        .eq('order_id', orderId)
+        .eq('status', 'scheduled')
+        .gte('delivery_date', todayStr)
+        .order('delivery_date', { ascending: true })
+
+      if (delFetchErr) {
+        return NextResponse.json({ error: delFetchErr.message }, { status: 500 })
+      }
+
+      // Admin için bugünden itibaren tüm scheduled günler; üye için sadece 12:00 kuralı açık günler
+      const movableRows = (futureScheduled || []).filter((d) => {
+        if (isAdmin) return true
+        return d.delivery_date > todayStr && getFreezeEligibility(d.delivery_date, new Date()).canFreeze
+      })
+
+      if (movableRows.length === 0) {
+        return NextResponse.json(
+          { error: 'Plan değişikliği yapılabilecek açık gelecek teslimat günü bulunamadı.' },
+          { status: 400 }
+        )
+      }
+
+      // Çoklu kişilik siparişlerde (örn. hafta içi 2 paket) kişi başı çarpanı koru
+      const weekdayQtys = movableRows
+        .filter((r) => !isSaturday(parseISO(r.delivery_date)))
+        .map((r) => Math.max(1, Number(r.package_quantity || 1)))
+      const dailyMultiplier = weekdayQtys.length > 0 ? Math.min(...weekdayQtys) : 1
+
+      const totalPackages = movableRows.reduce(
+        (sum, r) => sum + Math.max(1, Number(r.package_quantity || 1)),
+        0
+      )
+      const totalDaysToRebuild = Math.max(1, Math.round(totalPackages / dailyMultiplier))
+
+      // Yeni planın başlayacağı en erken tarih: dokunulmayan son günün ertesi (veya ilk taşınabilir gün)
+      const firstMovableDate = movableRows[0].delivery_date
+      const lockedFuture = (futureScheduled || []).filter(
+        (r) => !movableRows.some((m) => m.id === r.id)
+      )
+      const lastLockedDate =
+        lockedFuture.length > 0 ? lockedFuture[lockedFuture.length - 1].delivery_date : null
+
+      let rebuildStartDate = firstMovableDate
+      if (lastLockedDate && lastLockedDate >= rebuildStartDate) {
+        rebuildStartDate = format(addDays(parseISO(lastLockedDate), 1), 'yyyy-MM-dd')
+      } else if (newScheduleType !== 'weekdays_only') {
+        // Hafta sonu dahil/Pazar hariç yapıldığında, ilk taşınabilir gün Pazartesi ise
+        // aradaki Cumartesi (eğer yarından sonrası / uygunsa) açıksa oradan başlasın
+        const firstObj = parseISO(firstMovableDate)
+        if (firstObj.getDay() === 1) {
+          const prevSatStr = format(subDays(firstObj, 2), 'yyyy-MM-dd')
+          const satAllowed = isAdmin
+            ? prevSatStr >= todayStr
+            : prevSatStr > todayStr && getFreezeEligibility(prevSatStr, new Date()).canFreeze
+          if (satAllowed && (!lastLockedDate || prevSatStr > lastLockedDate)) {
+            rebuildStartDate = prevSatStr
+          }
+        }
+      }
+
+      const { data: blocks } = await supabase
+        .from('calendar_blocks')
+        .select('blocked_date')
+        .eq('block_type', 'holiday')
+      const holidayDates = (blocks || []).map((b) => b.blocked_date)
+      const excludedDays = Array.isArray(order.excluded_weekdays)
+        ? order.excluded_weekdays.map(Number)
+        : []
+
+      const { deliveries: rebuilt, estimatedEndDate } = buildScheduleWithExclusions(
+        rebuildStartDate,
+        totalDaysToRebuild,
+        newScheduleType,
+        excludedDays,
+        holidayDates
+      )
+
+      const movableIds = movableRows.map((r) => r.id)
+      const { error: delErr } = await supabase
+        .from('order_deliveries')
+        .delete()
+        .in('id', movableIds)
+      if (delErr) {
+        return NextResponse.json({ error: delErr.message }, { status: 500 })
+      }
+
+      if (rebuilt.length > 0) {
+        const { error: insErr } = await supabase.from('order_deliveries').insert(
+          rebuilt.map((d) => ({
+            order_id: orderId,
+            delivery_date: d.delivery_date,
+            package_quantity: d.package_quantity * dailyMultiplier,
+            status: 'scheduled',
+          }))
+        )
+        if (insErr) {
+          return NextResponse.json({ error: insErr.message }, { status: 500 })
+        }
+      }
+
+      const { error: ordUpdErr } = await supabase
+        .from('orders')
+        .update({
+          delivery_schedule_type: newScheduleType,
+          estimated_end_date: estimatedEndDate,
+        })
+        .eq('id', orderId)
+
+      if (ordUpdErr) {
+        return NextResponse.json({ error: ordUpdErr.message }, { status: 500 })
+      }
+
+      return NextResponse.json({
+        success: true,
+        newScheduleType,
+        estimatedEndDate,
+        rebuiltCount: rebuilt.length,
+      })
     }
 
     return NextResponse.json({ error: 'Geçersiz işlem' }, { status: 400 })

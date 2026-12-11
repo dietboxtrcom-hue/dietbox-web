@@ -37,6 +37,22 @@ import {
   MessageSquare,
 } from 'lucide-react'
 
+function normalizeHeightCm(raw: unknown): number | null {
+  if (raw === null || raw === undefined || raw === '') return null
+  const cleaned = String(raw).trim().replace(',', '.').replace(/[^\d.]/g, '')
+  const num = Number(cleaned)
+  if (!Number.isFinite(num) || num <= 0) return null
+  return num < 3 ? Math.round(num * 100) : Math.round(num)
+}
+
+function normalizeWeightKg(raw: unknown): number | null {
+  if (raw === null || raw === undefined || raw === '') return null
+  const cleaned = String(raw).trim().replace(',', '.').replace(/[^\d.]/g, '')
+  const num = Number(cleaned)
+  if (!Number.isFinite(num) || num <= 0) return null
+  return Math.round(num * 10) / 10
+}
+
 function formatDateTR(dateStr?: string | null): string {
   if (!dateStr) return '-'
   try {
@@ -151,22 +167,6 @@ function buildDeliveryCards(deliveries: any[]): DisplayDeliveryCard[] {
   return cards.sort((a, b) => a.displayDate.localeCompare(b.displayDate))
 }
 
-function normalizeHeightCm(raw: unknown): number | null {
-  if (raw === null || raw === undefined || raw === '') return null
-  const cleaned = String(raw).trim().replace(',', '.').replace(/[^\d.]/g, '')
-  const num = Number(cleaned)
-  if (!Number.isFinite(num) || num <= 0) return null
-  return num < 3 ? Math.round(num * 100) : Math.round(num)
-}
-
-function normalizeWeightKg(raw: unknown): number | null {
-  if (raw === null || raw === undefined || raw === '') return null
-  const cleaned = String(raw).trim().replace(',', '.').replace(/[^\d.]/g, '')
-  const num = Number(cleaned)
-  if (!Number.isFinite(num) || num <= 0) return null
-  return Math.round(num * 10) / 10
-}
-
 export default function CustomerAccountPage() {
   const router = useRouter()
   const [menus, setMenus] = useState<any[]>([])
@@ -219,6 +219,10 @@ export default function CustomerAccountPage() {
   const [addrFullText, setAddrFullText] = useState<string>('')
   const [addrCourierNote, setAddrCourierNote] = useState<string>('')
   const [savingAddress, setSavingAddress] = useState(false)
+
+  const [scheduleModalOrder, setScheduleModalOrder] = useState<any | null>(null)
+  const [selectedNewSchedule, setSelectedNewSchedule] = useState<string>('every_day_sat_double')
+  const [savingSchedule, setSavingSchedule] = useState(false)
 
   const [dietboxMessages, setDietboxMessages] = useState<
     {
@@ -705,6 +709,43 @@ export default function CustomerAccountPage() {
     }
   }
 
+  const handleSaveScheduleChange = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!scheduleModalOrder) return
+    setSavingSchedule(true)
+    try {
+      const res = await fetch('/api/admin/operations', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'change_delivery_schedule',
+          payload: {
+            orderId: scheduleModalOrder.id,
+            newScheduleType: selectedNewSchedule,
+          },
+        }),
+      })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) {
+        alert(data.error || 'Teslimat planı güncellenemedi.')
+        return
+      }
+      alert(
+        `Teslimat planınız güncellendi! Yeni paket bitiş tarihiniz: ${formatDateTR(
+          data.estimatedEndDate
+        )}`
+      )
+      setScheduleModalOrder(null)
+      if (guestSearch) {
+        fetchOrdersFromApi({ searchQuery: guestSearch })
+      } else if (authUser) {
+        fetchOrdersFromApi({ userId: authUser.id, email: profile.email, phone: profile.phone })
+      }
+    } finally {
+      setSavingSchedule(false)
+    }
+  }
+
   return (
     <div className="min-h-screen bg-[#f8faf9] flex flex-col justify-between">
       <SiteHeader menus={menus} generalSettings={settings} />
@@ -1089,21 +1130,34 @@ export default function CustomerAccountPage() {
                   <div>
                     <label className="block text-xs font-bold text-slate-600 mb-1">Boy (cm)</label>
                     <input
-                      type="number"
+                      type="text"
+                      inputMode="decimal"
                       placeholder="177"
                       value={profile.height_cm}
                       onChange={(e) => setProfile({ ...profile, height_cm: e.target.value })}
+                      onBlur={() => {
+                        const norm = normalizeHeightCm(profile.height_cm)
+                        if (norm !== null) {
+                          setProfile((prev: any) => ({ ...prev, height_cm: String(norm) }))
+                        }
+                      }}
                       className="w-full border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm font-bold"
                     />
                   </div>
                   <div>
                     <label className="block text-xs font-bold text-slate-600 mb-1">Kilo (kg)</label>
                     <input
-                      type="number"
-                      step="0.1"
+                      type="text"
+                      inputMode="decimal"
                       placeholder="75"
                       value={profile.weight_kg}
                       onChange={(e) => setProfile({ ...profile, weight_kg: e.target.value })}
+                      onBlur={() => {
+                        const norm = normalizeWeightKg(profile.weight_kg)
+                        if (norm !== null) {
+                          setProfile((prev: any) => ({ ...prev, weight_kg: String(norm) }))
+                        }
+                      }}
                       className="w-full border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm font-bold"
                     />
                   </div>
@@ -1228,8 +1282,8 @@ export default function CustomerAccountPage() {
 
             <WeightProgressTracker
               userId={authUser.id}
-              currentWeight={profile.weight_kg ? Number(profile.weight_kg) : null}
-              targetWeight={profile.target_weight_kg ? Number(profile.target_weight_kg) : null}
+              currentWeight={normalizeWeightKg(profile.weight_kg)}
+              targetWeight={normalizeWeightKg(profile.target_weight_kg)}
               onWeightUpdated={(newWeight) =>
                 setProfile((prev: any) => ({ ...prev, weight_kg: String(newWeight) }))
               }
@@ -1439,6 +1493,19 @@ export default function CustomerAccountPage() {
                             >
                               <Edit3 className="w-3.5 h-3.5" />
                               Kalıcı Değiştir
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setScheduleModalOrder(order)
+                                setSelectedNewSchedule(
+                                  order.delivery_schedule_type || 'every_day_sat_double'
+                                )
+                              }}
+                              className="text-xs font-bold px-3.5 py-2 rounded-xl inline-flex items-center gap-1.5 cursor-pointer transition bg-sky-50 hover:bg-sky-100 text-sky-900 border border-sky-300"
+                            >
+                              <CalendarCheck className="w-3.5 h-3.5" />
+                              Plan Değiştir
                             </button>
                           </div>
                         )}
@@ -1795,6 +1862,73 @@ export default function CustomerAccountPage() {
                   : addrChangeMode === 'single_day'
                   ? '1 Günlük Adresi Kaydet'
                   : 'Kalıcı Adresi Kaydet'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* TESLİMAT PLANI DEĞİŞTİRME MODALI */}
+      {scheduleModalOrder && (
+        <div className="fixed inset-0 bg-slate-950/70 z-50 flex items-center justify-center p-4">
+          <form
+            onSubmit={handleSaveScheduleChange}
+            className="bg-white rounded-3xl max-w-md w-full p-6 space-y-4 shadow-2xl"
+          >
+            <div className="flex items-center justify-between border-b border-slate-200 pb-3">
+              <div>
+                <h3 className="font-extrabold text-slate-900 text-base">
+                  Teslimat Planını Değiştir
+                </h3>
+                <p className="text-xs text-slate-500">
+                  Sipariş: <strong>{scheduleModalOrder.order_number}</strong>
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setScheduleModalOrder(null)}
+                className="p-1.5 rounded-full hover:bg-slate-100 cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="space-y-2">
+              <label className="block text-xs font-bold text-slate-700">
+                Yeni Teslimat Planınız *
+              </label>
+              <select
+                value={selectedNewSchedule}
+                onChange={(e) => setSelectedNewSchedule(e.target.value)}
+                className="w-full border border-slate-300 rounded-xl px-3.5 py-2.5 text-xs font-bold"
+              >
+                <option value="every_day_sat_double">
+                  Her Gün (Hafta Sonu Dahil • Cumartesi 2 Paket)
+                </option>
+                <option value="except_sunday">Pazar Hariç (Pazartesi - Cumartesi 1 Paket)</option>
+                <option value="weekdays_only">Sadece Hafta İçi (Pazartesi - Cuma)</option>
+              </select>
+              <p className="text-[11px] text-slate-500 leading-relaxed">
+                Değişiklik süresi açık olan (12:00 kuralına uygun) kalan günleriniz, toplam paket
+                sayınız değişmeden yeni planınıza göre otomatik yeniden düzenlenir.
+              </p>
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setScheduleModalOrder(null)}
+                className="px-4 py-2.5 rounded-xl border border-slate-300 text-xs font-bold cursor-pointer"
+              >
+                Vazgeç
+              </button>
+              <button
+                type="submit"
+                disabled={savingSchedule}
+                className="bg-[#51a885] hover:bg-[#3f8d6d] disabled:opacity-50 text-white font-bold px-5 py-2.5 rounded-xl text-xs inline-flex items-center gap-1.5 cursor-pointer transition"
+              >
+                <Save className="w-4 h-4" />
+                {savingSchedule ? 'Güncelleniyor...' : 'Planı Güncelle'}
               </button>
             </div>
           </form>
