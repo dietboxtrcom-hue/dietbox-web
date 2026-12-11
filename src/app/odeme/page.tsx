@@ -76,6 +76,22 @@ function getPlanAwareEarliestDate(
   return d
 }
 
+function normalizeHeightCm(raw: unknown): number | null {
+  if (raw === null || raw === undefined || raw === '') return null
+  const cleaned = String(raw).trim().replace(',', '.').replace(/[^\d.]/g, '')
+  const num = Number(cleaned)
+  if (!Number.isFinite(num) || num <= 0) return null
+  return num < 3 ? Math.round(num * 100) : Math.round(num)
+}
+
+function normalizeWeightKg(raw: unknown): number | null {
+  if (raw === null || raw === undefined || raw === '') return null
+  const cleaned = String(raw).trim().replace(',', '.').replace(/[^\d.]/g, '')
+  const num = Number(cleaned)
+  if (!Number.isFinite(num) || num <= 0) return null
+  return Math.round(num * 10) / 10
+}
+
 export default function CheckoutPage() {
   const [cartItems, setCartItems] = useState<CartItem[]>([])
   const [cartLoaded, setCartLoaded] = useState(false)
@@ -705,8 +721,8 @@ export default function CheckoutPage() {
                 ? Number(primaryItem.neighborhoodId)
                 : null,
               full_address: fullAddress,
-              height_cm: heightCm ? Number(heightCm) : null,
-              weight_kg: weightKg ? Number(weightKg) : null,
+              height_cm: normalizeHeightCm(heightCm),
+              weight_kg: normalizeWeightKg(weightKg),
               allergies: orderNote || null,
               invoice_type: invoiceType,
               tc_no: invoiceType === 'individual' ? tcNo : null,
@@ -717,7 +733,7 @@ export default function CheckoutPage() {
             { onConflict: 'id' }
           )
 
-          const wNum = Number(weightKg)
+          const wNum = normalizeWeightKg(weightKg) ?? 0
           if (wNum >= 30 && wNum <= 250) {
             const { count } = await supabase
               .from('weight_logs')
@@ -1377,10 +1393,16 @@ export default function CheckoutPage() {
                     Boyunuz (Cm) <span className="text-red-500">*</span>
                   </label>
                   <input
-                    type="number"
+                    type="text"
+                    inputMode="decimal"
                     required
+                    placeholder="Örn: 166"
                     value={heightCm}
                     onChange={(e) => setHeightCm(e.target.value)}
+                    onBlur={() => {
+                      const norm = normalizeHeightCm(heightCm)
+                      if (norm !== null) setHeightCm(String(norm))
+                    }}
                     className="w-full border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm"
                   />
                 </div>
@@ -1389,11 +1411,16 @@ export default function CheckoutPage() {
                     Kilonuz (Kg) <span className="text-red-500">*</span>
                   </label>
                   <input
-                    type="number"
-                    step="0.1"
+                    type="text"
+                    inputMode="decimal"
                     required
+                    placeholder="Örn: 65"
                     value={weightKg}
                     onChange={(e) => setWeightKg(e.target.value)}
+                    onBlur={() => {
+                      const norm = normalizeWeightKg(weightKg)
+                      if (norm !== null) setWeightKg(String(norm))
+                    }}
                     className="w-full border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm"
                   />
                 </div>

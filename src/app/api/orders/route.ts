@@ -5,6 +5,23 @@ import { generateDeliverySchedule } from '@/lib/calendar-engine'
 import { sendOrderEmails } from '@/lib/mailer'
 import { DeliveryScheduleType } from '@/types/database'
 
+function normalizeHeightCm(raw: unknown): number | null {
+  if (raw === null || raw === undefined || raw === '') return null
+  const cleaned = String(raw).trim().replace(',', '.').replace(/[^\d.]/g, '')
+  const num = Number(cleaned)
+  if (!Number.isFinite(num) || num <= 0) return null
+  // 1.66 veya 1,66 gibi metre cinsinden girildiyse cm'e çevir
+  return num < 3 ? Math.round(num * 100) : Math.round(num)
+}
+
+function normalizeWeightKg(raw: unknown): number | null {
+  if (raw === null || raw === undefined || raw === '') return null
+  const cleaned = String(raw).trim().replace(',', '.').replace(/[^\d.]/g, '')
+  const num = Number(cleaned)
+  if (!Number.isFinite(num) || num <= 0) return null
+  return Math.round(num * 10) / 10
+}
+
 function isJuiceOrderTitle(title: string): boolean {
   const lower = String(title || '').toLocaleLowerCase('tr-TR')
   if (lower.includes('katı') || lower.includes('kati')) return false
@@ -127,8 +144,8 @@ export async function POST(request: Request) {
         grand_total: Number(grandTotal),
         payment_method: paymentMethod,
         payment_status: isPendingPayment ? 'pending' : 'paid',
-        height_cm: heightCm ? Number(heightCm) : null,
-        weight_kg: weightKg ? Number(weightKg) : null,
+        height_cm: normalizeHeightCm(heightCm),
+        weight_kg: normalizeWeightKg(weightKg),
         order_note: orderNote || null,
         invoice_type: invoiceType,
         invoice_details: invoiceDetails || {},

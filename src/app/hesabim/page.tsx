@@ -151,6 +151,22 @@ function buildDeliveryCards(deliveries: any[]): DisplayDeliveryCard[] {
   return cards.sort((a, b) => a.displayDate.localeCompare(b.displayDate))
 }
 
+function normalizeHeightCm(raw: unknown): number | null {
+  if (raw === null || raw === undefined || raw === '') return null
+  const cleaned = String(raw).trim().replace(',', '.').replace(/[^\d.]/g, '')
+  const num = Number(cleaned)
+  if (!Number.isFinite(num) || num <= 0) return null
+  return num < 3 ? Math.round(num * 100) : Math.round(num)
+}
+
+function normalizeWeightKg(raw: unknown): number | null {
+  if (raw === null || raw === undefined || raw === '') return null
+  const cleaned = String(raw).trim().replace(',', '.').replace(/[^\d.]/g, '')
+  const num = Number(cleaned)
+  if (!Number.isFinite(num) || num <= 0) return null
+  return Math.round(num * 10) / 10
+}
+
 export default function CustomerAccountPage() {
   const router = useRouter()
   const [menus, setMenus] = useState<any[]>([])
@@ -404,9 +420,9 @@ export default function CustomerAccountPage() {
   }, [orders])
 
   const healthMetrics = useMemo(() => {
-    const h = Number(profile.height_cm)
-    const w = Number(profile.weight_kg)
-    const a = Number(profile.age) || 30
+    const h = normalizeHeightCm(profile.height_cm) || 0
+    const w = normalizeWeightKg(profile.weight_kg) || 0
+    const a = Math.round(Number(profile.age)) || 30
     if (!h || !w || h < 100 || w < 30) return null
 
     const hMeters = h / 100
@@ -476,10 +492,10 @@ export default function CustomerAccountPage() {
         neighborhood_id: profile.neighborhood_id ? Number(profile.neighborhood_id) : null,
         full_address: profile.full_address,
         courier_note: profile.courier_note,
-        height_cm: profile.height_cm ? Number(profile.height_cm) : null,
-        weight_kg: profile.weight_kg ? Number(profile.weight_kg) : null,
-        target_weight_kg: profile.target_weight_kg ? Number(profile.target_weight_kg) : null,
-        age: profile.age ? Number(profile.age) : null,
+        height_cm: normalizeHeightCm(profile.height_cm),
+        weight_kg: normalizeWeightKg(profile.weight_kg),
+        target_weight_kg: normalizeWeightKg(profile.target_weight_kg),
+        age: profile.age ? Math.round(Number(profile.age)) || null : null,
         gender: profile.gender,
         daily_calorie_target: healthMetrics?.targetCalories || null,
         allergies: profile.allergies,
