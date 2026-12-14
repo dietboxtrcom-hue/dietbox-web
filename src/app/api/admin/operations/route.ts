@@ -239,6 +239,9 @@ export async function POST(request: Request) {
         customer_name,
         customer_phone,
         package_title,
+        scheduled_package_title,
+        package_effective_date,
+        cancel_scheduled_package,
         full_address,
         district_name,
         neighborhood_name,
@@ -270,7 +273,7 @@ export async function POST(request: Request) {
         .single()
 
       const todayStr = format(new Date(), 'yyyy-MM-dd')
-      const nextChanged: Record<string, string> = { ...(existing?.changed_fields || {}) }
+      const nextChanged: Record<string, any> = { ...(existing?.changed_fields || {}) }
       const updateFields: Record<string, any> = {}
 
       if (customer_name !== undefined && String(customer_name).trim()) {
@@ -281,7 +284,45 @@ export async function POST(request: Request) {
         updateFields.customer_phone = String(customer_phone).trim()
       }
 
-      if (package_title !== undefined) {
+      if (cancel_scheduled_package) {
+        delete nextChanged.scheduled_package
+      }
+
+      if (scheduled_package_title !== undefined && String(scheduled_package_title).trim()) {
+        const nextTitle = String(scheduled_package_title).trim()
+        const effDate = String(package_effective_date || todayStr).slice(0, 10)
+        const prevTitle = String(existing?.package_title || '').trim()
+
+        // Seçilen tarihten önce aktif sevkiyat varsa ileri tarihli planlı geçiş yap
+        const { data: earlierDeliveries } = await supabase
+          .from('order_deliveries')
+          .select('delivery_date')
+          .eq('order_id', orderId)
+          .in('status', ['scheduled', 'preparing'])
+          .gte('delivery_date', todayStr)
+          .lt('delivery_date', effDate)
+          .limit(1)
+
+        if (earlierDeliveries && earlierDeliveries.length > 0) {
+          nextChanged.scheduled_package = {
+            target_title: nextTitle,
+            effective_date: effDate,
+            set_at: todayStr,
+          }
+        } else {
+          updateFields.package_title = nextTitle
+          delete nextChanged.scheduled_package
+          const isRealPackageChange =
+            existing &&
+            nextTitle !== prevTitle &&
+            stripCalorieSuffixForCompare(nextTitle) !== stripCalorieSuffixForCompare(prevTitle)
+          if (isRealPackageChange) {
+            updateFields.previous_package_title = existing.package_title
+            nextChanged.package = todayStr
+            nextChanged.package_effective_date = effDate
+          }
+        }
+      } else if (package_title !== undefined) {
         const val = String(package_title).trim()
         updateFields.package_title = val
         const prevTitle = String(existing?.package_title || '').trim()
@@ -294,6 +335,10 @@ export async function POST(request: Request) {
         if (isRealPackageChange) {
           updateFields.previous_package_title = existing.package_title
           nextChanged.package = todayStr
+          if (package_effective_date) {
+            nextChanged.package_effective_date = String(package_effective_date).slice(0, 10)
+          }
+          delete nextChanged.scheduled_package
         }
       }
 

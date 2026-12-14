@@ -500,12 +500,56 @@ export function extractDietitianAndCalorieNote(order: any): string {
   return parts.length > 0 ? parts.join(' | ') : '-'
 }
 
+function resolveOrderForTargetDate(order: any, targetDateStr: string): any {
+  const sched = order?.changed_fields?.scheduled_package
+  if (sched?.target_title && sched?.effective_date && targetDateStr >= sched.effective_date) {
+    return {
+      ...order,
+      previous_package_title: order.package_title,
+      package_title: sched.target_title,
+    }
+  }
+  return order
+}
+
 function isRecentlyChanged(
   order: any,
   field: 'package' | 'calorie' | 'address',
   targetDateStr: string,
   allDeliveries: any[] = []
 ): boolean {
+  if (field === 'package') {
+    const sched = order?.changed_fields?.scheduled_package
+    const effRaw =
+      (sched?.target_title && sched?.effective_date) ||
+      order?.changed_fields?.package_effective_date
+    if (effRaw) {
+      const effDateStr = String(effRaw).slice(0, 10)
+      const orderId = String(order?.id || '')
+      if (orderId && Array.isArray(allDeliveries) && allDeliveries.length > 0) {
+        const firstActiveFromEff = allDeliveries
+          .filter((d) => {
+            const dOrderId = String(d?.order_id || d?.orders?.id || '')
+            const dDate = String(d?.delivery_date || '').slice(0, 10)
+            const status = String(d?.status || '').toLowerCase()
+            return (
+              dOrderId === orderId &&
+              dDate >= effDateStr &&
+              status !== 'frozen' &&
+              status !== 'cancelled'
+            )
+          })
+          .map((d) => String(d.delivery_date).slice(0, 10))
+          .sort()
+
+        if (firstActiveFromEff.length > 0) {
+          return targetDateStr === firstActiveFromEff[0]
+        }
+      }
+      return targetDateStr === effDateStr
+    }
+  }
+
   const changedAt = order?.changed_fields?.[field]
   if (!changedAt || !targetDateStr) return false
   try {
@@ -594,8 +638,8 @@ export async function exportStyledDispatchExcel(
 
   // 2) Kübra Hanım'ın 15'li paket sırası -> Kalori (1200-1500-1800) -> 21 Günlük Hafta -> Ad Soyad
   const sorted = [...dailyDispatchList].sort((a, b) => {
-    const ordA = a?.orders || {}
-    const ordB = b?.orders || {}
+    const ordA = resolveOrderForTargetDate(a?.orders || {}, selectedDate)
+    const ordB = resolveOrderForTargetDate(b?.orders || {}, selectedDate)
     const shortA = getShortPackageName(ordA.package_title || '')
     const shortB = getShortPackageName(ordB.package_title || '')
 
@@ -612,8 +656,8 @@ export async function exportStyledDispatchExcel(
     if (pkgCmp !== 0) return pkgCmp
 
     // 21 Günlük paketlerde 1. Hafta -> 2. Hafta -> 3. Hafta -> Juice
-    const phaseA = get21DayPhaseInfo(a, selectedDate).rank
-    const phaseB = get21DayPhaseInfo(b, selectedDate).rank
+    const phaseA = get21DayPhaseInfo({ ...a, orders: ordA }, selectedDate).rank
+    const phaseB = get21DayPhaseInfo({ ...b, orders: ordB }, selectedDate).rank
     if (phaseA !== phaseB) return phaseA - phaseB
 
     // Grup içi kalori sıralaması (1200 -> 1500 -> 1800)
@@ -627,13 +671,13 @@ export async function exportStyledDispatchExcel(
   // Mevcut günün snapshot verisini hazırla ve gidenleri (iptal/dondurulanları) adet bazlı bul
   const currentQtyMap = new Map<string, number>()
   const currentSnapshotRows: SnapshotRow[] = sorted.map((item) => {
-    const order = item.orders || {}
+    const order = resolveOrderForTargetDate(item.orders || {}, selectedDate)
     const orderId = String(order.id || item.order_id || '')
     const qty = Math.max(1, Number(item.package_quantity || 1))
     currentQtyMap.set(orderId, (currentQtyMap.get(orderId) || 0) + qty)
 
     const shortPkg = getShortPackageName(order.package_title || '')
-    const phaseLabel = get21DayPhaseInfo(item, selectedDate).label
+    const phaseLabel = get21DayPhaseInfo({ ...item, orders: order }, selectedDate).label
     const displayPkg = phaseLabel ? `${shortPkg} (${phaseLabel})` : shortPkg
     const deliveryNote = String(item.delivery_note || '').trim()
     const priorPackageCount = getPriorPackageCountForOrder(order, selectedDate, allDeliveries)
@@ -745,10 +789,10 @@ export async function exportStyledDispatchExcel(
 
   // 3) Satırları yaz (2 veya daha fazla paket alanları alt alta 1 PAKET olarak ayrı satırlara aç)
   sorted.forEach((item) => {
-    const order = item.orders || {}
+    const order = resolveOrderForTargetDate(item.orders || {}, selectedDate)
     const orderId = String(order.id || item.order_id || '')
     const shortPkg = getShortPackageName(order.package_title || '')
-    const phaseLabel = get21DayPhaseInfo(item, selectedDate).label
+    const phaseLabel = get21DayPhaseInfo({ ...item, orders: order }, selectedDate).label
     const displayPkg = phaseLabel ? `${shortPkg} (${phaseLabel})` : shortPkg
 
     const qty = Math.max(1, Number(item.package_quantity || 1))

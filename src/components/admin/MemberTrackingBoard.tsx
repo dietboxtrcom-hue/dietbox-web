@@ -98,6 +98,13 @@ function hasFixedDaysInTitle(title: string): boolean {
   return /\b\d+\s*(günlük|gunluk|gün|gun)\b/i.test(String(title || ''))
 }
 
+function buildConvertedTitle(pkgName: string, daysStr: string): string {
+  if (!pkgName) return ''
+  if (hasFixedDaysInTitle(pkgName)) return pkgName
+  const cleanDays = daysStr.trim()
+  return cleanDays ? `${pkgName} (${cleanDays} Günlük)` : pkgName
+}
+
 function isFixedCaloriePackage(order: any, shortPackageTitle?: string): boolean {
   const t = String(shortPackageTitle || order?.package_title || '').toLocaleLowerCase('tr-TR')
   if (!t) return false
@@ -157,6 +164,7 @@ function isSpecialTabOrder(o: any): boolean {
 
   if (Array.isArray(o.excluded_weekdays) && o.excluded_weekdays.length > 0) return true
   if (o.temp_address_changes && Object.keys(o.temp_address_changes).length > 0) return true
+  if (o.changed_fields?.scheduled_package?.target_title) return true
 
   const note = String(o.special_ops_note || '').toLocaleLowerCase('tr-TR').trim()
   if (!note) return false
@@ -186,6 +194,8 @@ export default function MemberTrackingBoard({
   const [showConvertPackage, setShowConvertPackage] = useState(false)
   const [convertTargetPkg, setConvertTargetPkg] = useState('')
   const [convertDays, setConvertDays] = useState('')
+  const [convertEffectiveDate, setConvertEffectiveDate] = useState('')
+  const [cancelScheduledConvert, setCancelScheduledConvert] = useState(false)
 
   const [showTempAddress, setShowTempAddress] = useState(false)
   const [tempAddrMode, setTempAddrMode] = useState<TempAddrMode>('weekends')
@@ -232,6 +242,11 @@ export default function MemberTrackingBoard({
         : 999
 
       const shortPackage = getShortPackageName(o.package_title || '')
+      const scheduledPkgObj = o.changed_fields?.scheduled_package
+      const scheduledShortPackage = scheduledPkgObj?.target_title
+        ? getShortPackageName(scheduledPkgObj.target_title)
+        : ''
+
       const dietitianSummary = extractDietitianAndCalorieNote(o)
       const isFixedCalorie = isFixedCaloriePackage(o, shortPackage)
       const normalizedSummary = normalizeSearchTR(dietitianSummary)
@@ -266,6 +281,8 @@ export default function MemberTrackingBoard({
       return {
         ...o,
         shortPackage,
+        scheduledShortPackage,
+        scheduledEffectiveDate: scheduledPkgObj?.effective_date || '',
         previousShortPackage: o.previous_package_title
           ? getShortPackageName(o.previous_package_title)
           : '',
@@ -362,6 +379,7 @@ export default function MemberTrackingBoard({
           normalizeSearchTR(o.customer_name).includes(q) ||
           normalizeSearchTR(o.customer_phone).includes(q) ||
           normalizeSearchTR(o.shortPackage).includes(q) ||
+          normalizeSearchTR(o.scheduledShortPackage).includes(q) ||
           normalizeSearchTR(o.previousShortPackage).includes(q) ||
           normalizeSearchTR(o.order_note).includes(q) ||
           normalizeSearchTR(o.courier_note).includes(q) ||
@@ -385,14 +403,32 @@ export default function MemberTrackingBoard({
   }, [enrichedOrders, tab, scheduleFilter, search, todayStr])
 
   const openEditModal = (order: any) => {
+    const orderUpcoming = deliveries
+      .filter(
+        (d) =>
+          d.order_id === order.id &&
+          d.status === 'scheduled' &&
+          String(d.delivery_date || '') >= todayStr
+      )
+      .map((d) => String(d.delivery_date).slice(0, 10))
+      .sort()
+
+    const defaultEffective =
+      order.changed_fields?.scheduled_package?.effective_date ||
+      orderUpcoming[0] ||
+      format(addDays(new Date(), 1), 'yyyy-MM-dd')
+
     setEditingOrder({
       ...order,
+      _originalPackageTitle: order.package_title || '',
       temp_address_changes: { ...(order.temp_address_changes || {}) },
       temp_address_notes: { ...(order.temp_address_notes || {}) },
     })
-    setShowConvertPackage(false)
+    setShowConvertPackage(Boolean(order.changed_fields?.scheduled_package?.target_title))
     setConvertTargetPkg('')
     setConvertDays(String(order.remainingDays || order.duration_days || ''))
+    setConvertEffectiveDate(defaultEffective)
+    setCancelScheduledConvert(false)
     setShowTempAddress(false)
     setShowChangeSchedule(false)
     setTargetScheduleType(order.delivery_schedule_type || 'every_day_sat_double')
@@ -503,15 +539,25 @@ export default function MemberTrackingBoard({
     }
   }
 
-  const applyConvertedPackageTitle = (pkgName: string, daysStr: string) => {
-    if (!pkgName || !editingOrder) return
-    if (hasFixedDaysInTitle(pkgName)) {
-      setEditingOrder((prev: any) => ({ ...prev, package_title: pkgName }))
-    } else {
-      const cleanDays = daysStr.trim()
-      const nextTitle = cleanDays ? `${pkgName} (${cleanDays} Günlük)` : pkgName
-      setEditingOrder((prev: any) => ({ ...prev, package_title: nextTitle }))
+  const syncConvertPreview = (pkgName: string, daysStr: string, effDate: string) => {
+    if (!editingOrder) return
+    if (!pkgName) {
+      setEditingOrder((prev: any) => ({
+        ...prev,
+        package_title: prev._originalPackageTitle ?? prev.package_title,
+      }))
+      return
     }
+    const nextTitle = buildConvertedTitle(pkgName, daysStr)
+    const firstUpcoming = editingOrderScheduledDates[0] || todayStr
+    const isFutureEffective = Boolean(effDate && effDate > firstUpcoming)
+
+    setEditingOrder((prev: any) => ({
+      ...prev,
+      package_title: isFutureEffective
+        ? prev._originalPackageTitle ?? prev.package_title
+        : nextTitle,
+    }))
   }
 
   const handleSaveOpsEdit = async (e: React.FormEvent) => {
@@ -520,6 +566,11 @@ export default function MemberTrackingBoard({
     setSavingEdit(true)
     try {
       const pendingDates = showTempAddress && tempAddrText.trim() ? getTargetTempDates() : []
+      const convertedTitle =
+        showConvertPackage && convertTargetPkg
+          ? buildConvertedTitle(convertTargetPkg, convertDays)
+          : ''
+
       const payload: Record<string, any> = {
         orderId: editingOrder.id,
         customer_name: editingOrder.customer_name || '',
@@ -533,6 +584,18 @@ export default function MemberTrackingBoard({
         courier_note: editingOrder.courier_note || '',
         special_ops_note: editingOrder.special_ops_note || '',
         balance_due: Number(editingOrder.balance_due) || 0,
+      }
+
+      if (cancelScheduledConvert) {
+        payload.cancel_scheduled_package = true
+      } else if (convertedTitle) {
+        payload.scheduled_package_title = convertedTitle
+        payload.package_effective_date = convertEffectiveDate || todayStr
+      } else if (
+        convertEffectiveDate &&
+        editingOrder.package_title !== editingOrder._originalPackageTitle
+      ) {
+        payload.package_effective_date = convertEffectiveDate
       }
 
       if (pendingDates.length > 0) {
@@ -731,6 +794,10 @@ export default function MemberTrackingBoard({
 
   const isSelectedConvertPkgFixed = hasFixedDaysInTitle(convertTargetPkg)
   const activeTargetDatesCount = getTargetTempDates().length
+  const firstUpcomingForEdit = editingOrderScheduledDates[0] || todayStr
+  const isConvertFutureDated = Boolean(
+    convertEffectiveDate && convertEffectiveDate > firstUpcomingForEdit
+  )
 
   return (
     <div className="space-y-5">
@@ -920,6 +987,11 @@ export default function MemberTrackingBoard({
 
                   <td className="p-3">
                     <strong className="text-slate-900 block">{o.shortPackage}</strong>
+                    {o.scheduledShortPackage && (
+                      <span className="inline-block mt-1 bg-indigo-50 text-indigo-800 border border-indigo-200 text-[10px] font-bold px-2 py-0.5 rounded">
+                        {formatDateTR(o.scheduledEffectiveDate)} itb: {o.scheduledShortPackage}
+                      </span>
+                    )}
                     {o.previousShortPackage && (
                       <span className="inline-block mt-1 bg-purple-50 text-purple-800 border border-purple-200 text-[10px] font-bold px-2 py-0.5 rounded">
                         Eski Paket: {o.previousShortPackage}
@@ -1133,12 +1205,36 @@ export default function MemberTrackingBoard({
 
             {showConvertPackage && (
               <div className="bg-purple-50/70 border border-purple-200 rounded-2xl p-4 space-y-3">
-                <span className="block text-xs font-extrabold text-purple-950">
-                  Yeni Pakete Çevir (Eski paket altta farklı renkte saklanır):
-                </span>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="block text-xs font-extrabold text-purple-950">
+                    Yeni Pakete Çevir (Eski paket altta farklı renkte saklanır):
+                  </span>
+                  {editingOrder.changed_fields?.scheduled_package?.target_title &&
+                    !cancelScheduledConvert && (
+                      <button
+                        type="button"
+                        onClick={() => setCancelScheduledConvert(true)}
+                        className="text-[11px] font-bold text-red-600 hover:underline cursor-pointer"
+                      >
+                        Planlı Geçişi İptal Et
+                      </button>
+                    )}
+                </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                  <div className={isSelectedConvertPkgFixed ? 'sm:col-span-3' : 'sm:col-span-2'}>
+                {editingOrder.changed_fields?.scheduled_package?.target_title &&
+                  !cancelScheduledConvert && (
+                    <div className="bg-indigo-100/80 border border-indigo-300 rounded-xl px-3 py-2 text-[11px] text-indigo-950 font-semibold">
+                      Mevcut Planlı Geçiş:{' '}
+                      <strong>
+                        {formatDateTR(editingOrder.changed_fields.scheduled_package.effective_date)}
+                      </strong>{' '}
+                      itibariyle{' '}
+                      <strong>{editingOrder.changed_fields.scheduled_package.target_title}</strong>
+                    </div>
+                  )}
+
+                <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
+                  <div className={isSelectedConvertPkgFixed ? 'sm:col-span-8' : 'sm:col-span-6'}>
                     <label className="block text-[11px] font-bold text-purple-900 mb-1">
                       Yeni Paket Seçin
                     </label>
@@ -1147,7 +1243,8 @@ export default function MemberTrackingBoard({
                       onChange={(e) => {
                         const val = e.target.value
                         setConvertTargetPkg(val)
-                        applyConvertedPackageTitle(val, convertDays)
+                        setCancelScheduledConvert(false)
+                        syncConvertPreview(val, convertDays, convertEffectiveDate)
                       }}
                       className="w-full border border-purple-300 bg-white rounded-xl px-3 py-2 text-xs font-bold"
                     >
@@ -1162,34 +1259,60 @@ export default function MemberTrackingBoard({
                   </div>
 
                   {!isSelectedConvertPkgFixed && (
-                    <div>
+                    <div className="sm:col-span-2">
                       <label className="block text-[11px] font-bold text-purple-900 mb-1">
-                        Kaç Günlük Çevriliyor?
+                        Kaç Gün?
                       </label>
                       <input
                         type="number"
                         min={1}
                         max={90}
-                        placeholder="Örn: 7"
+                        placeholder="16"
                         value={convertDays}
                         onChange={(e) => {
                           const val = e.target.value
                           setConvertDays(val)
                           if (convertTargetPkg) {
-                            applyConvertedPackageTitle(convertTargetPkg, val)
+                            syncConvertPreview(convertTargetPkg, val, convertEffectiveDate)
                           }
                         }}
-                        className="w-full border border-purple-300 bg-white rounded-xl px-3 py-2 text-xs font-bold"
+                        className="w-full border border-purple-300 bg-white rounded-xl px-2.5 py-2 text-xs font-bold"
                       />
                     </div>
                   )}
+
+                  <div className="sm:col-span-4">
+                    <label className="block text-[11px] font-bold text-purple-900 mb-1">
+                      Bu Tarih İtibariyle *
+                    </label>
+                    <input
+                      type="date"
+                      value={convertEffectiveDate}
+                      onChange={(e) => {
+                        const val = e.target.value
+                        setConvertEffectiveDate(val)
+                        if (convertTargetPkg) {
+                          syncConvertPreview(convertTargetPkg, convertDays, val)
+                        }
+                      }}
+                      className="w-full border border-purple-300 bg-white rounded-xl px-3 py-2 text-xs font-bold text-purple-950"
+                    />
+                  </div>
                 </div>
 
                 <p className="text-[11px] text-purple-800">
                   Mevcut Paket: <strong>{editingOrder.shortPackage}</strong>
-                  {isSelectedConvertPkgFixed && (
-                    <span className="ml-2 text-purple-700">
-                      (Seçilen paketin gün sayısı paket adında sabittir)
+                  {convertTargetPkg && convertEffectiveDate && (
+                    <span className="block mt-1 font-semibold text-indigo-900">
+                      {isConvertFutureDated
+                        ? `${formatDateTR(
+                            convertEffectiveDate
+                          )} tarihine kadar mevcut paket devam eder; ${formatDateTR(
+                            convertEffectiveDate
+                          )} itibariyle yeni pakete geçer ve o gün Excel'de sarı vurgulanır.`
+                        : `${formatDateTR(
+                            convertEffectiveDate
+                          )} itibariyle yeni pakete geçer ve Excel'de sarı vurgulanır.`}
                     </span>
                   )}
                 </p>
