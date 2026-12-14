@@ -241,6 +241,7 @@ export async function POST(request: Request) {
         package_title,
         scheduled_package_title,
         package_effective_date,
+        convert_days,
         cancel_scheduled_package,
         full_address,
         district_name,
@@ -267,7 +268,7 @@ export async function POST(request: Request) {
       const { data: existing } = await supabase
         .from('orders')
         .select(
-          'customer_name, customer_phone, package_title, previous_package_title, full_address, district_name, neighborhood_name, dietitian_note, changed_fields, temp_address_changes, temp_address_notes'
+          'customer_name, customer_phone, package_title, previous_package_title, full_address, district_name, neighborhood_name, dietitian_note, changed_fields, temp_address_changes, temp_address_notes, delivery_schedule_type, excluded_weekdays'
         )
         .eq('id', orderId)
         .single()
@@ -321,6 +322,91 @@ export async function POST(request: Request) {
             nextChanged.package = todayStr
             nextChanged.package_effective_date = effDate
           }
+        }
+
+        // Seçilen tarih itibariyle yeni gün sayısı girildiyse takvimi o tarihten itibaren yeniden oluştur
+        const targetConvertDays = Math.round(Number(convert_days) || 0)
+        if (targetConvertDays > 0) {
+          const scheduleType = existing?.delivery_schedule_type || 'every_day_sat_double'
+          const excludedDays = Array.isArray(existing?.excluded_weekdays)
+            ? existing.excluded_weekdays.map(Number)
+            : []
+
+          const [{ data: existingFromEff }, { data: priorActive }, { data: blocks }, { data: frozenFromEff }] =
+            await Promise.all([
+              supabase
+                .from('order_deliveries')
+                .select('id, delivery_date, package_quantity')
+                .eq('order_id', orderId)
+                .eq('status', 'scheduled')
+                .gte('delivery_date', effDate),
+              supabase
+                .from('order_deliveries')
+                .select('package_quantity')
+                .eq('order_id', orderId)
+                .in('status', ['scheduled', 'preparing', 'delivered'])
+                .lt('delivery_date', effDate),
+              supabase
+                .from('calendar_blocks')
+                .select('blocked_date')
+                .eq('block_type', 'holiday'),
+              supabase
+                .from('order_deliveries')
+                .select('delivery_date')
+                .eq('order_id', orderId)
+                .in('status', ['frozen', 'holiday_shifted'])
+                .gte('delivery_date', effDate),
+            ])
+
+          // Çoklu kişilik siparişlerde (örn. hafta içi 2 paket) kişi çarpanını koru
+          const weekdayQtys = (existingFromEff || [])
+            .filter((r) => !isSaturday(parseISO(r.delivery_date)))
+            .map((r) => Math.max(1, Number(r.package_quantity || 1)))
+          const dailyMultiplier = weekdayQtys.length > 0 ? Math.min(...weekdayQtys) : 1
+
+          const holidayDates = Array.from(
+            new Set([
+              ...(blocks || []).map((b) => b.blocked_date),
+              ...(frozenFromEff || []).map((f) => f.delivery_date),
+            ])
+          )
+
+          const delIds = (existingFromEff || []).map((r) => r.id)
+          if (delIds.length > 0) {
+            await supabase.from('order_deliveries').delete().in('id', delIds)
+          }
+
+          const { deliveries: rebuilt, estimatedEndDate: newEndDate } =
+            buildScheduleWithExclusions(
+              effDate,
+              targetConvertDays,
+              scheduleType,
+              excludedDays,
+              holidayDates
+            )
+
+          if (rebuilt.length > 0) {
+            const { error: insErr } = await supabase.from('order_deliveries').insert(
+              rebuilt.map((d) => ({
+                order_id: orderId,
+                delivery_date: d.delivery_date,
+                package_quantity: d.package_quantity * dailyMultiplier,
+                status: 'scheduled',
+              }))
+            )
+            if (insErr) {
+              return NextResponse.json({ error: insErr.message }, { status: 500 })
+            }
+          }
+
+          const priorDaysTotal = (priorActive || []).reduce(
+            (sum, r) => sum + Math.max(1, Number(r.package_quantity || 1)),
+            0
+          )
+          const priorPersonDays = Math.round(priorDaysTotal / dailyMultiplier)
+
+          updateFields.duration_days = priorPersonDays + targetConvertDays
+          updateFields.estimated_end_date = newEndDate
         }
       } else if (package_title !== undefined) {
         const val = String(package_title).trim()

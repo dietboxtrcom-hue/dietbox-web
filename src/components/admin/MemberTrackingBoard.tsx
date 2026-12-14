@@ -98,6 +98,11 @@ function hasFixedDaysInTitle(title: string): boolean {
   return /\b\d+\s*(günlük|gunluk|gün|gun)\b/i.test(String(title || ''))
 }
 
+function extractFixedDaysFromTitle(title: string): number {
+  const m = String(title || '').match(/\b(\d+)\s*(günlük|gunluk|gün|gun)\b/i)
+  return m ? Number(m[1]) || 0 : 0
+}
+
 function buildConvertedTitle(pkgName: string, daysStr: string): string {
   if (!pkgName) return ''
   if (hasFixedDaysInTitle(pkgName)) return pkgName
@@ -589,8 +594,14 @@ export default function MemberTrackingBoard({
       if (cancelScheduledConvert) {
         payload.cancel_scheduled_package = true
       } else if (convertedTitle) {
+        const parsedConvertDays = isSelectedConvertPkgFixed
+          ? extractFixedDaysFromTitle(convertTargetPkg)
+          : parseInt(convertDays, 10) || 0
         payload.scheduled_package_title = convertedTitle
         payload.package_effective_date = convertEffectiveDate || todayStr
+        if (parsedConvertDays > 0) {
+          payload.convert_days = parsedConvertDays
+        }
       } else if (
         convertEffectiveDate &&
         editingOrder.package_title !== editingOrder._originalPackageTitle
