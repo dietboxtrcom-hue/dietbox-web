@@ -57,6 +57,7 @@ export default function OrderDetailModal({
 }: Props) {
   const [status, setStatus] = useState(order.status || 'active')
   const [paymentStatus, setPaymentStatus] = useState(order.payment_status || 'paid')
+  const [durationDaysInput, setDurationDaysInput] = useState(String(order.duration_days ?? 1))
   const [grandTotal, setGrandTotal] = useState(String(order.grand_total ?? 0))
   const [balanceDue, setBalanceDue] = useState(String(order.balance_due ?? 0))
   const [savingStatus, setSavingStatus] = useState(false)
@@ -102,8 +103,33 @@ export default function OrderDetailModal({
   }, [order.id])
 
   const handleSaveStatus = async () => {
+    const parsedDays = parseInt(durationDaysInput, 10)
+    if (!parsedDays || parsedDays < 1) {
+      alert('Lütfen geçerli bir gün sayısı girin (en az 1).')
+      return
+    }
+
     setSavingStatus(true)
     try {
+      if (parsedDays !== Number(order.duration_days)) {
+        const dayRes = await fetch('/api/admin/operations', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            action: 'adjust_order_days',
+            payload: {
+              orderId: order.id,
+              newDurationDays: parsedDays,
+            },
+          }),
+        })
+        const dayData = await dayRes.json().catch(() => ({}))
+        if (!dayRes.ok) {
+          alert(dayData.error || 'Gün sayısı güncellenemedi.')
+          return
+        }
+      }
+
       const res = await fetch('/api/admin/operations', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -119,7 +145,7 @@ export default function OrderDetailModal({
         }),
       })
       if (res.ok) {
-        alert('Sipariş durumu, tutar ve bakiye güncellendi!')
+        alert('Sipariş durumu, gün sayısı, tutar ve bakiye güncellendi!')
         onRefresh()
       } else {
         alert('Güncelleme başarısız.')
@@ -190,8 +216,8 @@ export default function OrderDetailModal({
           </button>
         </div>
 
-        {/* DURUM, TUTAR & ÖDEME GÜNCELLEME */}
-        <div className="bg-slate-50 border border-slate-200 rounded-2xl p-4 grid grid-cols-1 sm:grid-cols-5 gap-3 items-end">
+        {/* DURUM, GÜN SAYISI, TUTAR & ÖDEME GÜNCELLEME */}
+        <div className="bg-slate-50 border border-slate-200 rounded-2xl p-4 grid grid-cols-2 sm:grid-cols-6 gap-3 items-end">
           <div>
             <label className="block text-[11px] font-bold text-slate-600 mb-1">Sipariş Durumu</label>
             <select
@@ -224,6 +250,20 @@ export default function OrderDetailModal({
               <option value="failed">Ödeme Tamamlanamadı</option>
               <option value="refunded">İade Edildi</option>
             </select>
+          </div>
+
+          <div>
+            <label className="block text-[11px] font-bold text-indigo-700 mb-1">
+              Gün Sayısı
+            </label>
+            <input
+              type="number"
+              min={1}
+              max={180}
+              value={durationDaysInput}
+              onChange={(e) => setDurationDaysInput(e.target.value)}
+              className="w-full border border-indigo-300 bg-white rounded-xl px-3 py-2 text-xs font-extrabold text-indigo-900"
+            />
           </div>
 
           <div>

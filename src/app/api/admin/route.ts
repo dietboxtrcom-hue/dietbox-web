@@ -73,7 +73,28 @@ async function appendPackagesToOrder({
 
   const lastRow = lastRows?.[0]
   let cursorDate = lastRow?.delivery_date || format(new Date(), 'yyyy-MM-dd')
+  if (skipMergeDate && skipMergeDate > cursorDate) {
+    cursorDate = skipMergeDate
+  }
   let finalEndDate = cursorDate
+
+  // Bu siparişte daha önce dondurulmuş / kaydırılmış tarihlerin üstüne tekrar gün eklenmesin
+  const { data: frozenRows } = await supabase
+    .from('order_deliveries')
+    .select('delivery_date')
+    .eq('order_id', orderId)
+    .in('status', ['frozen', 'holiday_shifted'])
+
+  const effectiveBlockedSet = new Set(blockedSet)
+  if (skipMergeDate) effectiveBlockedSet.add(skipMergeDate)
+  for (const fr of frozenRows || []) {
+    if (fr.delivery_date) {
+      effectiveBlockedSet.add(fr.delivery_date)
+      if (fr.delivery_date > cursorDate) {
+        cursorDate = fr.delivery_date
+      }
+    }
+  }
 
   // Son aktif satır zaten Cumartesi ve 1 paketse (ve özel bir dondurma notu yoksa),
   // Pazartesiye yeni satır açmak yerine Pazar menüsünü o Cumartesiye 2. paket olarak birleştir.
@@ -100,7 +121,7 @@ async function appendPackagesToOrder({
     const nextDate = getNextValidDeliveryDate(
       cursorDate,
       scheduleType,
-      blockedSet,
+      effectiveBlockedSet,
       excludedDays
     )
     const nextIsSat = isSaturday(parseISO(nextDate))

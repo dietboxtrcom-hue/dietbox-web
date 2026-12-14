@@ -819,6 +819,192 @@ export async function POST(request: Request) {
       })
     }
 
+    // 7. SİPARİŞ GÜN SAYISINI ARTIR / AZALT (Örn: 6 Gün -> 5 Gün)
+    if (action === 'adjust_order_days') {
+      const adminSession = await getAdminSessionFromRequest(request)
+      if (!adminSession) {
+        return NextResponse.json({ error: 'Yetkisiz erişim.' }, { status: 401 })
+      }
+
+      const { orderId, newDurationDays } = payload as {
+        orderId: string
+        newDurationDays: number
+      }
+
+      const targetDays = Math.max(1, Math.round(Number(newDurationDays) || 0))
+      if (!orderId || targetDays < 1) {
+        return NextResponse.json(
+          { error: 'Geçerli bir sipariş ve gün sayısı girin.' },
+          { status: 400 }
+        )
+      }
+
+      const { data: order, error: ordErr } = await supabase
+        .from('orders')
+        .select('*')
+        .eq('id', orderId)
+        .single()
+
+      if (ordErr || !order) {
+        return NextResponse.json({ error: 'Sipariş bulunamadı.' }, { status: 404 })
+      }
+
+      const { data: activeRows, error: delErr } = await supabase
+        .from('order_deliveries')
+        .select('*')
+        .eq('order_id', orderId)
+        .in('status', ['scheduled', 'preparing', 'delivered'])
+        .order('delivery_date', { ascending: true })
+
+      if (delErr) {
+        return NextResponse.json({ error: delErr.message }, { status: 500 })
+      }
+
+      const rows = activeRows || []
+      const currentTotalQty = rows.reduce(
+        (sum, r) => sum + Math.max(1, Number(r.package_quantity || 1)),
+        0
+      )
+
+      const diff = targetDays - currentTotalQty
+
+      if (diff < 0) {
+        // Sondaki scheduled satırlardan fazlalığı düş
+        let toRemove = Math.abs(diff)
+        const scheduledDesc = [...rows]
+          .filter((r) => r.status === 'scheduled')
+          .sort((a, b) => String(b.delivery_date).localeCompare(String(a.delivery_date)))
+
+        const removableTotal = scheduledDesc.reduce(
+          (sum, r) => sum + Math.max(1, Number(r.package_quantity || 1)),
+          0
+        )
+
+        if (removableTotal < toRemove) {
+          return NextResponse.json(
+            {
+              error: `Teslim edilmiş günler düşülemez. En fazla ${removableTotal} bekleyen gün azaltılabilir.`,
+            },
+            { status: 400 }
+          )
+        }
+
+        for (const row of scheduledDesc) {
+          if (toRemove <= 0) break
+          const rowQty = Math.max(1, Number(row.package_quantity || 1))
+          if (rowQty > toRemove) {
+            await supabase
+              .from('order_deliveries')
+              .update({ package_quantity: rowQty - toRemove })
+              .eq('id', row.id)
+            toRemove = 0
+          } else {
+            await supabase.from('order_deliveries').delete().eq('id', row.id)
+            toRemove -= rowQty
+          }
+        }
+      } else if (diff > 0) {
+        // Sona yeni günler ekle
+        const scheduleType = order.delivery_schedule_type || 'every_day_sat_double'
+        const excludedDays = Array.isArray(order.excluded_weekdays)
+          ? order.excluded_weekdays.map(Number)
+          : []
+
+        const { data: blocks } = await supabase
+          .from('calendar_blocks')
+          .select('blocked_date')
+          .eq('block_type', 'holiday')
+
+        const { data: frozenRows } = await supabase
+          .from('order_deliveries')
+          .select('delivery_date')
+          .eq('order_id', orderId)
+          .in('status', ['frozen', 'holiday_shifted'])
+
+        const holidayDates = Array.from(
+          new Set([
+            ...(blocks || []).map((b) => b.blocked_date),
+            ...(frozenRows || []).map((f) => f.delivery_date),
+          ])
+        )
+
+        let remainingToAdd = diff
+        const lastActive = rows[rows.length - 1]
+        let cursorDate =
+          lastActive?.delivery_date || order.estimated_end_date || format(new Date(), 'yyyy-MM-dd')
+
+        // Son aktif satır 1 paketlik Cumartesi ise önce 2'ye tamamla
+        if (
+          lastActive &&
+          lastActive.status === 'scheduled' &&
+          scheduleType === 'every_day_sat_double' &&
+          isSaturday(parseISO(lastActive.delivery_date)) &&
+          Number(lastActive.package_quantity || 1) === 1 &&
+          !lastActive.delivery_note
+        ) {
+          await supabase
+            .from('order_deliveries')
+            .update({ package_quantity: 2 })
+            .eq('id', lastActive.id)
+          remainingToAdd -= 1
+        }
+
+        if (remainingToAdd > 0) {
+          const startFrom = format(addDays(parseISO(cursorDate), 1), 'yyyy-MM-dd')
+          const { deliveries: extraDeliveries } = buildScheduleWithExclusions(
+            startFrom,
+            remainingToAdd,
+            scheduleType,
+            excludedDays,
+            holidayDates
+          )
+
+          if (extraDeliveries.length > 0) {
+            const { error: insErr } = await supabase.from('order_deliveries').insert(
+              extraDeliveries.map((d) => ({
+                order_id: orderId,
+                delivery_date: d.delivery_date,
+                package_quantity: d.package_quantity,
+                status: 'scheduled',
+              }))
+            )
+            if (insErr) {
+              return NextResponse.json({ error: insErr.message }, { status: 500 })
+            }
+          }
+        }
+      }
+
+      // Güncel bitiş tarihini bul ve orders tablosunu güncelle
+      const { data: finalRows } = await supabase
+        .from('order_deliveries')
+        .select('delivery_date')
+        .eq('order_id', orderId)
+        .in('status', ['scheduled', 'preparing', 'delivered'])
+        .order('delivery_date', { ascending: false })
+        .limit(1)
+
+      const newEndDate = finalRows?.[0]?.delivery_date || order.estimated_end_date
+
+      const { error: updErr } = await supabase
+        .from('orders')
+        .update({
+          duration_days: targetDays,
+          estimated_end_date: newEndDate,
+        })
+        .eq('id', orderId)
+
+      if (updErr) {
+        return NextResponse.json({ error: updErr.message }, { status: 500 })
+      }
+
+      return NextResponse.json({
+        success: true,
+        durationDays: targetDays,
+        estimatedEndDate: newEndDate,
+      })
+    }
+
     return NextResponse.json({ error: 'Geçersiz işlem' }, { status: 400 })
   } catch (err: any) {
     return NextResponse.json({ error: err?.message || 'Sunucu hatası' }, { status: 500 })
