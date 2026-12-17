@@ -511,8 +511,26 @@ export default function CustomerAccountPage() {
     if (error) {
       alert(error.message)
     } else {
+      try {
+        await fetch('/api/admin/operations', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            action: 'sync_profile_notes_to_orders',
+            payload: {
+              email: profile.email,
+              phone: profile.phone,
+              allergies: profile.allergies,
+              courierNote: profile.courier_note,
+            },
+          }),
+        })
+      } catch {
+        // Aktif sipariş senkronizasyonu profil kaydını engellemesin
+      }
+
       alert(
-        'Profil, mahalle, kurye notu, fatura ve beslenme bilgileriniz kaydedildi! Sipariş ekranında otomatik doldurulacaktır.'
+        'Profil, mahalle, kurye notu, fatura ve beslenme bilgileriniz kaydedildi! Aktif siparişlerinize de yansıtıldı.'
       )
       fetchOrdersFromApi({
         userId: authUser.id,

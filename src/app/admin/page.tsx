@@ -503,8 +503,36 @@ export default function AdminDashboardPage() {
     setCities(citRes.data || [])
     setDistricts(distRes.data || [])
     setNeighborhoods(allNeighborhoods || [])
-    setOrders(allOrders || [])
-    setDeliveries(allDeliveries || [])
+    const profileByEmail = new Map<string, any>()
+    const profileByPhone = new Map<string, any>()
+    ;(allProfiles || []).forEach((p: any) => {
+      const em = String(p.email || '').trim().toLowerCase()
+      const ph = String(p.phone || '').replace(/\D/g, '').slice(-10)
+      if (em && !profileByEmail.has(em)) profileByEmail.set(em, p)
+      if (ph.length >= 7 && !profileByPhone.has(ph)) profileByPhone.set(ph, p)
+    })
+
+    const enrichOrderWithProfile = (ord: any) => {
+      if (!ord) return ord
+      const em = String(ord.customer_email || '').trim().toLowerCase()
+      const ph = String(ord.customer_phone || '').replace(/\D/g, '').slice(-10)
+      const prof = (em && profileByEmail.get(em)) || (ph.length >= 7 && profileByPhone.get(ph))
+      if (!prof) return ord
+      const profAllergy = String(prof.allergies || prof.allergy_notes || '').trim()
+      return {
+        ...ord,
+        order_note: String(ord.order_note || '').trim() ? ord.order_note : profAllergy || ord.order_note,
+        age: ord.age || prof.age || null,
+      }
+    }
+
+    setOrders((allOrders || []).map(enrichOrderWithProfile))
+    setDeliveries(
+      (allDeliveries || []).map((d: any) => ({
+        ...d,
+        orders: enrichOrderWithProfile(d.orders),
+      }))
+    )
     setCalendarBlocks(blkRes.data || [])
     setNavMenus(menuRes.data || [])
     setCorporatePages(corpRes.data || [])

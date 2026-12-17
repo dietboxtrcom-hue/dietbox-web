@@ -1151,6 +1151,61 @@ export async function POST(request: Request) {
       })
     }
 
+    // 8. ÜYE PROFİLİNDEN GÜNCELLENEN ALERJEN / KURYE NOTUNU AKTİF SİPARİŞLERE YANSIT
+    if (action === 'sync_profile_notes_to_orders') {
+      const email = String(payload?.email || '').trim().toLowerCase()
+      const phoneDigits = String(payload?.phone || '').replace(/\D/g, '').slice(-10)
+      const allergies = String(payload?.allergies || '').trim()
+      const courierNote = String(payload?.courierNote || '').trim()
+
+      if (!email && phoneDigits.length < 7) {
+        return NextResponse.json({ success: true, updatedCount: 0 })
+      }
+
+      const filters: string[] = []
+      if (email) filters.push(`customer_email.ilike.${email}`)
+      if (phoneDigits.length >= 7) filters.push(`customer_phone.ilike.%${phoneDigits}%`)
+
+      const todayStr = format(new Date(), 'yyyy-MM-dd')
+      const { data: activeOrders, error: fetchErr } = await supabase
+        .from('orders')
+        .select('id, order_note, courier_note')
+        .in('status', ['active', 'pending_payment', 'preparing'])
+        .gte('estimated_end_date', todayStr)
+        .or(filters.join(','))
+
+      if (fetchErr) {
+        return NextResponse.json({ error: fetchErr.message }, { status: 500 })
+      }
+
+      let updatedCount = 0
+      for (const ord of activeOrders || []) {
+        const patch: Record<string, any> = {}
+
+        if (allergies) {
+          const existingNote = String(ord.order_note || '').trim()
+          if (!existingNote) {
+            patch.order_note = allergies
+          } else if (
+            !existingNote.toLocaleLowerCase('tr-TR').includes(allergies.toLocaleLowerCase('tr-TR'))
+          ) {
+            patch.order_note = `${existingNote} | ${allergies}`
+          }
+        }
+
+        if (courierNote && !String(ord.courier_note || '').trim()) {
+          patch.courier_note = courierNote
+        }
+
+        if (Object.keys(patch).length > 0) {
+          await supabase.from('orders').update(patch).eq('id', ord.id)
+          updatedCount++
+        }
+      }
+
+      return NextResponse.json({ success: true, updatedCount })
+    }
+
     return NextResponse.json({ error: 'Geçersiz işlem' }, { status: 400 })
   } catch (err: any) {
     return NextResponse.json({ error: err?.message || 'Sunucu hatası' }, { status: 500 })
