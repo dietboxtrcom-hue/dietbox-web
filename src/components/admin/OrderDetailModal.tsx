@@ -19,6 +19,7 @@ import {
 interface Props {
   order: any
   deliveries: any[]
+  customerAge?: number | null
   adminName?: string
   onClose: () => void
   onRefresh: () => void
@@ -51,6 +52,7 @@ function formatDateTimeTR(dateStr?: string | null): string {
 export default function OrderDetailModal({
   order,
   deliveries,
+  customerAge = null,
   adminName = 'Admin',
   onClose,
   onRefresh,
@@ -80,6 +82,7 @@ export default function OrderDetailModal({
 
   const heightVal = Number(order.height_cm || 0)
   const weightVal = Number(order.weight_kg || 0)
+  const ageVal = Number(order.age || customerAge || 0)
   const bmiVal =
     heightVal > 0 && weightVal > 0
       ? (weightVal / ((heightVal / 100) * (heightVal / 100))).toFixed(1)
@@ -382,6 +385,9 @@ export default function OrderDetailModal({
             </span>
             <span className="bg-white border border-sky-200 px-3 py-1 rounded-lg font-bold text-slate-800">
               Kilo: {weightVal > 0 ? `${weightVal} kg` : '-'}
+            </span>
+            <span className="bg-white border border-sky-200 px-3 py-1 rounded-lg font-bold text-slate-800">
+              Yaş: {ageVal > 0 ? ageVal : '-'}
             </span>
             {bmiVal && (
               <span className="bg-white border border-sky-200 px-3 py-1 rounded-lg font-bold text-emerald-700">

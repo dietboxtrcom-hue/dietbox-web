@@ -5332,15 +5332,29 @@ export default function AdminDashboardPage() {
       )}
 
       {/* MODAL 6: SİPARİŞ DETAY */}
-      {detailOrder && (
-        <OrderDetailModal
-          order={detailOrder}
-          deliveries={deliveries.filter((d) => d.order_id === detailOrder.id)}
-          adminName={adminUser?.full_name || 'Admin'}
-          onClose={() => setDetailOrder(null)}
-          onRefresh={fetchAllData}
-        />
-      )}
+      {detailOrder &&
+        (() => {
+          const detPhone10 = String(detailOrder.customer_phone || '').replace(/\D/g, '').slice(-10)
+          const detEmail = String(detailOrder.customer_email || '').trim().toLowerCase()
+          const matchedProf = profiles.find((p) => {
+            const pPhone10 = String(p.phone || '').replace(/\D/g, '').slice(-10)
+            const pEmail = String(p.email || '').trim().toLowerCase()
+            return (
+              (detEmail && pEmail === detEmail) ||
+              (detPhone10.length >= 7 && pPhone10 === detPhone10)
+            )
+          })
+          return (
+            <OrderDetailModal
+              order={detailOrder}
+              deliveries={deliveries.filter((d) => d.order_id === detailOrder.id)}
+              customerAge={matchedProf?.age || null}
+              adminName={adminUser?.full_name || 'Admin'}
+              onClose={() => setDetailOrder(null)}
+              onRefresh={fetchAllData}
+            />
+          )
+        })()}
     </div>
   )
 }

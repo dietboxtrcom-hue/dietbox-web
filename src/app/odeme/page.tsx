@@ -84,6 +84,13 @@ function normalizeHeightCm(raw: unknown): number | null {
   return num < 3 ? Math.round(num * 100) : Math.round(num)
 }
 
+function normalizeAge(raw: unknown): number | null {
+  if (raw === null || raw === undefined || raw === '') return null
+  const num = Math.round(Number(String(raw).trim().replace(',', '.').replace(/[^\d.]/g, '')))
+  if (!Number.isFinite(num) || num < 1 || num > 120) return null
+  return num
+}
+
 function normalizeWeightKg(raw: unknown): number | null {
   if (raw === null || raw === undefined || raw === '') return null
   const cleaned = String(raw).trim().replace(',', '.').replace(/[^\d.]/g, '')
@@ -135,9 +142,10 @@ export default function CheckoutPage() {
   const [scheduleType, setScheduleType] = useState<DeliveryScheduleType>('every_day_sat_double')
   const [startDate, setStartDate] = useState<string>('')
 
-  // Boy / Kilo & Özel Not
+  // Boy / Kilo / Yaş & Özel Not
   const [heightCm, setHeightCm] = useState('')
   const [weightKg, setWeightKg] = useState('')
+  const [age, setAge] = useState('')
   const [orderNote, setOrderNote] = useState('')
 
   // Fatura Türü & Farklı Fatura Adresi
@@ -320,6 +328,7 @@ export default function CheckoutPage() {
         if (prof?.full_address) setFullAddress(prof.full_address)
         if (prof?.height_cm && !primaryDraft?.prefillHeight) setHeightCm(String(prof.height_cm))
         if (prof?.weight_kg && !primaryDraft?.prefillWeight) setWeightKg(String(prof.weight_kg))
+        if (prof?.age) setAge(String(prof.age))
         if (prof?.allergies) setOrderNote(prof.allergies)
 
         if (prof?.invoice_type === 'corporate') setInvoiceType('corporate')
@@ -665,6 +674,7 @@ export default function CheckoutPage() {
             paymentMethod,
             heightCm,
             weightKg,
+            age,
             orderNote,
             invoiceType,
             invoiceDetails: invoiceDetailsPayload,
@@ -723,6 +733,7 @@ export default function CheckoutPage() {
               full_address: fullAddress,
               height_cm: normalizeHeightCm(heightCm),
               weight_kg: normalizeWeightKg(weightKg),
+              ...(normalizeAge(age) !== null ? { age: normalizeAge(age) } : {}),
               allergies: orderNote || null,
               invoice_type: invoiceType,
               tc_no: invoiceType === 'individual' ? tcNo : null,
@@ -1387,7 +1398,7 @@ export default function CheckoutPage() {
                 />
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-2">
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1">
                     Boyunuz (Cm) <span className="text-red-500">*</span>
@@ -1421,6 +1432,20 @@ export default function CheckoutPage() {
                       const norm = normalizeWeightKg(weightKg)
                       if (norm !== null) setWeightKg(String(norm))
                     }}
+                    className="w-full border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    Yaşınız <span className="font-normal text-slate-400">(Opsiyonel)</span>
+                  </label>
+                  <input
+                    type="number"
+                    min={10}
+                    max={110}
+                    placeholder="Örn: 32"
+                    value={age}
+                    onChange={(e) => setAge(e.target.value)}
                     className="w-full border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm"
                   />
                 </div>

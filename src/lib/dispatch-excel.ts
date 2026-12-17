@@ -6,6 +6,11 @@ import { createClient } from '@/lib/supabase/client'
 const toUpperTR = (val: any): string => String(val ?? '').toLocaleUpperCase('tr-TR')
 
 export function getShortPackageName(rawTitle: string): string {
+  // Parantez içindeki ( Glutensiz ) / ( Laktozsuz ) / ( Süt Ürünsüz ) bilgisini silmeden önce yakala
+  const withoutBracketsLower = String(rawTitle || '')
+    .replace(/\[.*?\]/g, '')
+    .toLocaleLowerCase('tr-TR')
+
   const cleaned = String(rawTitle || '')
     .replace(/\[.*?\]/g, '')
     .replace(/\(.*?\)/g, '')
@@ -13,9 +18,10 @@ export function getShortPackageName(rawTitle: string): string {
     .trim()
 
   const lower = cleaned.toLocaleLowerCase('tr-TR')
-  const hasGlutenFree = lower.includes('glutensiz')
-  const hasDairyFree = lower.includes('süt ürünsüz') || lower.includes('sut urunsuz')
-  const hasLactoseFree = lower.includes('laktozsuz')
+  const hasGlutenFree = withoutBracketsLower.includes('glutensiz')
+  const hasDairyFree =
+    withoutBracketsLower.includes('süt ürünsüz') || withoutBracketsLower.includes('sut urunsuz')
+  const hasLactoseFree = withoutBracketsLower.includes('laktozsuz')
 
   const sensitivitySuffix = () => {
     if (hasGlutenFree && hasDairyFree) return 'Glutensiz Süt Ürünsüz'
@@ -169,10 +175,35 @@ function getProductionGroupRank(shortPkg: string, rawTitle: string): number {
   return 16
 }
 
+// Ofis grubu içi sıralama: Tek Ana Öğün (0) -> 1 Ana + 1 Ara (1) -> 1 Ana + 2 Ara (2)
+function getOfficeMealSortRank(order: any): number {
+  const s = `${order?.package_title || ''} ${order?.special_ops_note || ''} ${order?.order_note || ''}`.toLocaleLowerCase('tr-TR')
+  if (/tek\s*(ana\s*)?öğün|tek\s*(ana\s*)?ogun|sadece\s*öğle|sadece\s*ogle/i.test(s)) return 0
+  if (/1\s*ana\s*\+?\s*1\s*ara|1\s*ara\s*öğün|1\s*ara\s*ogun|öğle\s*\+\s*ara|ogle\s*\+\s*ara/i.test(s)) return 1
+  if (/1\s*ana\s*\+?\s*2\s*ara|2\s*ara\s*öğün|2\s*ara\s*ogun/i.test(s)) return 2
+  return 3
+}
+
+function stripPricingParentheses(rawTitle: string): string {
+  return String(rawTitle || '')
+    .replace(/\([^)]*(?:tl|₺|günlük|gunluk)[^)]*\)/gi, '')
+    .replace(/\[.*?\]/g, '')
+}
+
 function extractCalorieNumber(order: any): number {
-  const combined = `${order?.dietitian_note || ''} ${order?.package_title || ''}`
-  const match = combined.match(/\b(1000|1100|1200|1300|1400|1500|1600|1700|1800|2000|2200|2500|3000)\b/)
-  return match ? Number(match[1]) : 9999
+  const calRegex = /\b(1000|1100|1200|1300|1400|1500|1600|1700|1800|2000|2200|2500|3000)\b/
+  const dietitianNote = String(order?.dietitian_note || '')
+  const noteMatch = dietitianNote.match(calRegex)
+  if (noteMatch) return Number(noteMatch[1])
+
+  const cleanedTitle = stripPricingParentheses(order?.package_title || '')
+  const explicitMatch = cleanedTitle.match(
+    /\b(1000|1100|1200|1300|1400|1500|1600|1700|1800|2000|2200|2500|3000)\s*(kcal|kalori)\b/i
+  )
+  if (explicitMatch) return Number(explicitMatch[1])
+
+  const fallbackMatch = cleanedTitle.match(calRegex)
+  return fallbackMatch ? Number(fallbackMatch[1]) : 9999
 }
 
 function getSensitivitySortRank(order: any): number {
@@ -389,12 +420,17 @@ export function extractCustomizationNote(
 ): string {
   const parts: string[] = []
   const rawTitle = String(order?.package_title || '')
+  const titleLower = rawTitle.toLocaleLowerCase('tr-TR')
   const lowerAll = `${rawTitle} ${order?.special_ops_note || ''} ${order?.order_note || ''}`.toLocaleLowerCase('tr-TR')
   const packageDayIndex = options?.packageDayIndex
 
-  // [Süt Ürünsüz • 1x Power Shot (50 ml) • 4x Ginger Shot (50 ml)] içindeki öğeleri ayrıştır:
-  // - Kalıcı özelleştirmeler (Süt Ürünsüz, Kahvaltısız vb.) her gün çıkar
-  // - Adetli ek ürünler (Nx ...) sadece ilk N paket gününde günde "1x ..." olarak çıkar
+  // Tek günlük siparişlerde veya Shot Paketi / Fit Kavanoz Tatlı paketlerinde adetleri 1x'e bölmeden aynen koru
+  const isSingleDayOrCustomMix =
+    Number(order?.duration_days || 1) <= 1 ||
+    titleLower.includes('shot paketi') ||
+    titleLower.includes('kavanoz tatlı') ||
+    titleLower.includes('kavanoz tatli')
+
   const bracketMatches = Array.from(rawTitle.matchAll(/\[(.*?)\]/g))
   const bracketTokens: string[] = []
   bracketMatches.forEach((m) => {
@@ -410,7 +446,7 @@ export function extractCustomizationNote(
   if (bracketTokens.length > 0) {
     const resolvedTokens: string[] = []
     bracketTokens.forEach((token) => {
-      const addonMatch = token.match(/^(\d+)\s*[xX×]\s*(.+)$/)
+      const addonMatch = !isSingleDayOrCustomMix ? token.match(/^(\d+)\s*[xX×]\s*(.+)$/) : null
       if (addonMatch && typeof packageDayIndex === 'number' && packageDayIndex >= 1) {
         const totalCount = Number(addonMatch[1]) || 0
         const addonName = addonMatch[2].trim()
@@ -427,7 +463,7 @@ export function extractCustomizationNote(
   }
 
   // Ofis paketi öğün detayı (gerçekten belirtilmişse yaz, yoksa uydurma)
-  const isOfis = rawTitle.toLocaleLowerCase('tr-TR').includes('ofis')
+  const isOfis = titleLower.includes('ofis')
   if (isOfis && parts.length === 0) {
     const isVeg = lowerAll.includes('vejetaryen')
     const has2Ara = /1\s*ana\s*\+?\s*2\s*ara|2\s*ara\s*öğün|2\s*ara\s*ogun/i.test(lowerAll)
@@ -487,10 +523,11 @@ export function extractDietitianAndCalorieNote(order: any): string {
     }
   }
 
-  // Başlıkta ' - ' olmadan (örn. parantez içinde "1200 kcal" / "1500 kalori") yazıyorsa yakala
+  // Başlıkta ' - ' olmadan yazıyorsa fiyat parantezlerini temizleyip yakala
   if (parts.length === 0) {
-    const calMatch = rawTitle.match(
-      /\b(1000|1100|1200|1300|1400|1500|1600|1700|1800|2000|2200|2500|3000)\s*(kcal|kalori)?\b/i
+    const cleanedTitle = stripPricingParentheses(rawTitle)
+    const calMatch = cleanedTitle.match(
+      /\b(1000|1100|1200|1300|1400|1500|1600|1700|1800|2000|2200|2500|3000)\s*(kcal|kalori)\b/i
     )
     if (calMatch) {
       parts.push(`${calMatch[1]} Kalori`)
@@ -636,7 +673,7 @@ export async function exportStyledDispatchExcel(
     prevSnapshot.rows.forEach((r) => prevMap.set(r.orderId, r))
   }
 
-  // 2) Kübra Hanım'ın 15'li paket sırası -> Kalori (1200-1500-1800) -> 21 Günlük Hafta -> Ad Soyad
+  // 2) Kübra Hanım'ın 15'li paket sırası -> Ofis öğün sırası -> Kalori (1200-1500-1800) -> 21 Günlük Hafta -> Ad Soyad
   const sorted = [...dailyDispatchList].sort((a, b) => {
     const ordA = resolveOrderForTargetDate(a?.orders || {}, selectedDate)
     const ordB = resolveOrderForTargetDate(b?.orders || {}, selectedDate)
@@ -654,6 +691,13 @@ export async function exportStyledDispatchExcel(
 
     const pkgCmp = shortA.localeCompare(shortB, 'tr')
     if (pkgCmp !== 0) return pkgCmp
+
+    // Ofis paketlerinde: Tek Ana Öğün -> 1 Ana + 1 Ara -> 1 Ana + 2 Ara
+    if (rankA === 8 && rankB === 8) {
+      const ofisA = getOfficeMealSortRank(ordA)
+      const ofisB = getOfficeMealSortRank(ordB)
+      if (ofisA !== ofisB) return ofisA - ofisB
+    }
 
     // 21 Günlük paketlerde 1. Hafta -> 2. Hafta -> 3. Hafta -> Juice
     const phaseA = get21DayPhaseInfo({ ...a, orders: ordA }, selectedDate).rank
@@ -787,6 +831,8 @@ export async function exportStyledDispatchExcel(
     cell.border = thinBorder
   })
 
+  let anyHighlightShown = false
+
   // 3) Satırları yaz (2 veya daha fazla paket alanları alt alta 1 PAKET olarak ayrı satırlara aç)
   sorted.forEach((item) => {
     const order = resolveOrderForTargetDate(item.orders || {}, selectedDate)
@@ -801,11 +847,22 @@ export async function exportStyledDispatchExcel(
     const allergenNote = cleanAllergenNoteForKitchen(order.order_note)
     const priorPackageCount = getPriorPackageCountForOrder(order, selectedDate, allDeliveries)
 
-    const pkgChanged = isRecentlyChanged(order, 'package', selectedDate, allDeliveries)
-    const calChanged = isRecentlyChanged(order, 'calorie', selectedDate, allDeliveries)
-    const isMenuOverride = deliveryNote.toLocaleUpperCase('tr-TR').includes('PAZAR MENÜSÜ')
-
     const prevRow = prevMap.get(orderId)
+    const alreadyShownSamePkg = Boolean(prevRow && prevRow.displayPkg === displayPkg)
+    const alreadyShownSameCal = Boolean(prevRow && prevRow.dietitianInfo === dietitianInfo)
+
+    const pkgChanged =
+      !alreadyShownSamePkg &&
+      (isRecentlyChanged(order, 'package', selectedDate, allDeliveries) ||
+        Boolean(prevRow && prevRow.displayPkg !== displayPkg))
+    const calChanged =
+      !alreadyShownSameCal &&
+      (isRecentlyChanged(order, 'calorie', selectedDate, allDeliveries) ||
+        Boolean(prevRow && prevRow.dietitianInfo !== dietitianInfo))
+
+    if (pkgChanged || calChanged) anyHighlightShown = true
+
+    const isMenuOverride = deliveryNote.toLocaleUpperCase('tr-TR').includes('PAZAR MENÜSÜ')
     const isNewlyAdded = Boolean(prevSnapshot) && (!prevRow || qty > prevRow.qty)
 
     for (let copyIdx = 0; copyIdx < qty; copyIdx++) {
@@ -904,9 +961,10 @@ export async function exportStyledDispatchExcel(
     })
   }
 
-  // 5) Yeni snapshot'ı kaydet (yanlışlıkla arka arkaya indirmede 10 dk içinde önceki snapshot'ı ezme)
+  // 5) Yeni snapshot'ı kaydet (ilk indirmede, sarı değişiklik gösterildiğinde veya 10 dk geçtiyse güncelle)
   const shouldSaveSnapshot =
     !prevSnapshot ||
+    anyHighlightShown ||
     Date.now() - new Date(prevSnapshot.savedAt || 0).getTime() > 10 * 60 * 1000
 
   if (shouldSaveSnapshot) {

@@ -271,10 +271,44 @@ export default function PackageConfigurator({
 
   const jarUnitPrice = jarSize === '300ml' ? 315 : 285
 
+  const effectiveJarItems = useMemo(() => {
+    const menuMeals = (pkg.sample_menu_table || []).flatMap((d: any) =>
+      Array.isArray(d?.meals) ? d.meals : []
+    )
+    const parsed = menuMeals
+      .filter((m: any) => String(m?.title || '').trim())
+      .map((m: any, idx: number) => ({
+        key: `jar_${idx}_${String(m.title)
+          .trim()
+          .toLocaleLowerCase('tr-TR')
+          .replace(/[^a-z0-9ğüşıöç]+/gi, '_')}`,
+        name: String(m.title).trim(),
+        desc: String(m.desc || '').trim(),
+      }))
+    return parsed.length >= 4 ? parsed : JAR_DESSERT_ITEMS
+  }, [pkg.sample_menu_table])
+
+  const effectiveShotItems = useMemo(() => {
+    const menuMeals = (pkg.sample_menu_table || []).flatMap((d: any) =>
+      Array.isArray(d?.meals) ? d.meals : []
+    )
+    const parsed = menuMeals
+      .filter((m: any) => String(m?.title || '').trim())
+      .map((m: any, idx: number) => ({
+        key: `shot_${idx}_${String(m.title)
+          .trim()
+          .toLocaleLowerCase('tr-TR')
+          .replace(/[^a-z0-9ğüşıöç]+/gi, '_')}`,
+        name: String(m.title).trim(),
+        desc: String(m.desc || '').trim(),
+      }))
+    return parsed.length > 0 ? parsed : SHOT_ITEMS
+  }, [pkg.sample_menu_table])
+
   const { totalJarCount, jarTotalPrice, jarSelectionLabels } = useMemo(() => {
     let count = 0
     const labels: string[] = []
-    JAR_DESSERT_ITEMS.forEach((item) => {
+    effectiveJarItems.forEach((item) => {
       const q = jarQuantities[item.key] || 0
       if (q > 0) {
         count += q
@@ -286,12 +320,12 @@ export default function PackageConfigurator({
       jarTotalPrice: count * jarUnitPrice,
       jarSelectionLabels: labels,
     }
-  }, [jarQuantities, jarUnitPrice])
+  }, [jarQuantities, jarUnitPrice, effectiveJarItems])
 
   const { totalShotCount, shotTotalPrice, shotSelectionLabels } = useMemo(() => {
     let count = 0
     const labels: string[] = []
-    SHOT_ITEMS.forEach((item) => {
+    effectiveShotItems.forEach((item) => {
       const q = shotQuantities[item.key] || 0
       if (q > 0) {
         count += q
@@ -303,7 +337,7 @@ export default function PackageConfigurator({
       shotTotalPrice: count * SHOT_UNIT_PRICE,
       shotSelectionLabels: labels,
     }
-  }, [shotQuantities])
+  }, [shotQuantities, effectiveShotItems])
 
   const updateJarQty = (key: string, delta: number) => {
     setJarQuantities((prev) => {
@@ -1139,7 +1173,7 @@ export default function PackageConfigurator({
             </div>
 
             <div className="space-y-2 max-h-80 overflow-y-auto pr-1">
-              {JAR_DESSERT_ITEMS.map((item) => {
+              {effectiveJarItems.map((item) => {
                 const qty = jarQuantities[item.key] || 0
                 return (
                   <div
@@ -1200,7 +1234,7 @@ export default function PackageConfigurator({
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-              {SHOT_ITEMS.map((item) => {
+              {effectiveShotItems.map((item) => {
                 const qty = shotQuantities[item.key] || 0
                 return (
                   <div

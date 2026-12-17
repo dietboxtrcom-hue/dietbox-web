@@ -126,6 +126,7 @@ export async function POST(request: Request) {
         paymentMethod = 'eft',
         heightCm,
         weightKg,
+        age,
         dietitianNote = '',
         orderNote = '',
         courierNote = '',
@@ -189,8 +190,22 @@ export async function POST(request: Request) {
           payment_method: paymentMethod,
           payment_status: safeBalance > 0 ? 'pending' : 'paid',
           status: 'active',
-          height_cm: heightCm ? Number(heightCm) : null,
-          weight_kg: weightKg ? Number(weightKg) : null,
+          height_cm: (() => {
+            if (!heightCm) return null
+            const n = Number(String(heightCm).trim().replace(',', '.').replace(/[^\d.]/g, ''))
+            if (!Number.isFinite(n) || n <= 0) return null
+            return n < 3 ? Math.round(n * 100) : Math.round(n)
+          })(),
+          weight_kg: (() => {
+            if (!weightKg) return null
+            const n = Number(String(weightKg).trim().replace(',', '.').replace(/[^\d.]/g, ''))
+            return Number.isFinite(n) && n > 0 ? Math.round(n * 10) / 10 : null
+          })(),
+          age: (() => {
+            if (!age) return null
+            const n = Math.round(Number(String(age).trim().replace(/[^\d]/g, '')))
+            return Number.isFinite(n) && n >= 1 && n <= 120 ? n : null
+          })(),
           order_note: orderNote.trim() || null,
           courier_note: courierNote.trim() || null,
           dietitian_note: dietitianNote.trim(),

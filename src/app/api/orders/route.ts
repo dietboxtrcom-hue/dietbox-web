@@ -14,6 +14,13 @@ function normalizeHeightCm(raw: unknown): number | null {
   return num < 3 ? Math.round(num * 100) : Math.round(num)
 }
 
+function normalizeAge(raw: unknown): number | null {
+  if (raw === null || raw === undefined || raw === '') return null
+  const num = Math.round(Number(String(raw).trim().replace(',', '.').replace(/[^\d.]/g, '')))
+  if (!Number.isFinite(num) || num < 1 || num > 120) return null
+  return num
+}
+
 function normalizeWeightKg(raw: unknown): number | null {
   if (raw === null || raw === undefined || raw === '') return null
   const cleaned = String(raw).trim().replace(',', '.').replace(/[^\d.]/g, '')
@@ -85,6 +92,7 @@ export async function POST(request: Request) {
       paymentMethod,
       heightCm,
       weightKg,
+      age,
       orderNote,
       invoiceType,
       invoiceDetails,
@@ -146,6 +154,7 @@ export async function POST(request: Request) {
         payment_status: isPendingPayment ? 'pending' : 'paid',
         height_cm: normalizeHeightCm(heightCm),
         weight_kg: normalizeWeightKg(weightKg),
+        age: normalizeAge(age),
         order_note: orderNote || null,
         invoice_type: invoiceType,
         invoice_details: invoiceDetails || {},

@@ -169,7 +169,6 @@ function isSpecialTabOrder(o: any): boolean {
 
   if (Array.isArray(o.excluded_weekdays) && o.excluded_weekdays.length > 0) return true
   if (o.temp_address_changes && Object.keys(o.temp_address_changes).length > 0) return true
-  if (o.changed_fields?.scheduled_package?.target_title) return true
 
   const note = String(o.special_ops_note || '').toLocaleLowerCase('tr-TR').trim()
   if (!note) return false
@@ -178,8 +177,7 @@ function isSpecialTabOrder(o: any): boolean {
     note.includes('telafi') ||
     note.includes('cuma 3 paket') ||
     note.includes('belirli gün') ||
-    note.includes('yemek paketi alacak') ||
-    note.includes('çevirdi')
+    note.includes('yemek paketi alacak')
   )
 }
 
