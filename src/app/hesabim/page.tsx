@@ -652,9 +652,15 @@ export default function CustomerAccountPage() {
           n.name?.toLowerCase() === String(order.neighborhood_name || '').trim().toLowerCase()
       )
 
-    setAddrDistrictId(dMatch ? String(dMatch.id) : districts[0] ? String(districts[0].id) : '')
-    setAddrNeighborhoodId(nMatch ? String(nMatch.id) : '')
-    setAddrFullText(defaultMode === 'permanent' ? order.full_address || '' : '')
+    if (defaultMode === 'permanent') {
+      setAddrDistrictId(dMatch ? String(dMatch.id) : districts[0] ? String(districts[0].id) : '')
+      setAddrNeighborhoodId(nMatch ? String(nMatch.id) : '')
+      setAddrFullText(order.full_address || '')
+    } else {
+      setAddrDistrictId('')
+      setAddrNeighborhoodId('')
+      setAddrFullText('')
+    }
     setAddrCourierNote(order.courier_note || profile.courier_note || '')
     setAddrChangeMode(defaultMode)
     setAddrTargetDate(eligibleDates[0])
