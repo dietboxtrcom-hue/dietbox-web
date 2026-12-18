@@ -308,6 +308,7 @@ export async function POST(request: Request) {
 
       if (cancel_scheduled_package) {
         delete nextChanged.scheduled_package
+        delete nextChanged.scheduled_packages
       }
 
       if (scheduled_package_title !== undefined && String(scheduled_package_title).trim()) {
@@ -326,14 +327,30 @@ export async function POST(request: Request) {
           .limit(1)
 
         if (earlierDeliveries && earlierDeliveries.length > 0) {
-          nextChanged.scheduled_package = {
+          const existingList: any[] = Array.isArray(nextChanged.scheduled_packages)
+            ? [...nextChanged.scheduled_packages]
+            : nextChanged.scheduled_package?.target_title
+            ? [nextChanged.scheduled_package]
+            : []
+
+          const filtered = existingList.filter(
+            (item) => String(item?.effective_date || '').slice(0, 10) !== effDate
+          )
+          filtered.push({
             target_title: nextTitle,
             effective_date: effDate,
             set_at: todayStr,
-          }
+          })
+          filtered.sort((a, b) =>
+            String(a.effective_date || '').localeCompare(String(b.effective_date || ''))
+          )
+
+          nextChanged.scheduled_packages = filtered
+          nextChanged.scheduled_package = filtered[filtered.length - 1]
         } else {
           updateFields.package_title = nextTitle
           delete nextChanged.scheduled_package
+          delete nextChanged.scheduled_packages
           const isRealPackageChange =
             existing &&
             nextTitle !== prevTitle &&

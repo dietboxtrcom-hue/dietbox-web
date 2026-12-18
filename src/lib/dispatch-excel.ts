@@ -145,6 +145,22 @@ function getProductionGroupRank(shortPkg: string, rawTitle: string): number {
     !s.includes('protein+') &&
     !s.includes('detoks') &&
     !s.includes('detox') &&
+    !s.includes('hafifleme') &&
+    !s.includes('bahar') &&
+    !s.includes('katı') &&
+    !s.includes('kati') &&
+    !s.includes('sıvı') &&
+    !s.includes('sivi') &&
+    !s.includes('juice') &&
+    !s.includes('çorba') &&
+    !s.includes('corba') &&
+    !s.includes('kavanoz') &&
+    !s.includes('tatlı') &&
+    !s.includes('tatli') &&
+    !s.includes('shot') &&
+    !s.includes('salata') &&
+    !s.includes('kahvaltı') &&
+    !s.includes('kahvalti') &&
     !s.includes('özel') &&
     !s.includes('ozel')
 
@@ -537,13 +553,42 @@ export function extractDietitianAndCalorieNote(order: any): string {
   return parts.length > 0 ? parts.join(' | ') : '-'
 }
 
+function getScheduledPackageTransitions(order: any): { target_title: string; effective_date: string }[] {
+  const arr = order?.changed_fields?.scheduled_packages
+  if (Array.isArray(arr) && arr.length > 0) {
+    return arr
+      .filter((x: any) => x?.target_title && x?.effective_date)
+      .map((x: any) => ({
+        target_title: String(x.target_title),
+        effective_date: String(x.effective_date).slice(0, 10),
+      }))
+      .sort((a, b) => a.effective_date.localeCompare(b.effective_date))
+  }
+  const single = order?.changed_fields?.scheduled_package
+  if (single?.target_title && single?.effective_date) {
+    return [
+      {
+        target_title: String(single.target_title),
+        effective_date: String(single.effective_date).slice(0, 10),
+      },
+    ]
+  }
+  return []
+}
+
 function resolveOrderForTargetDate(order: any, targetDateStr: string): any {
-  const sched = order?.changed_fields?.scheduled_package
-  if (sched?.target_title && sched?.effective_date && targetDateStr >= sched.effective_date) {
+  const transitions = getScheduledPackageTransitions(order)
+  let activeTransition: { target_title: string; effective_date: string } | null = null
+  for (const t of transitions) {
+    if (targetDateStr >= t.effective_date) {
+      activeTransition = t
+    }
+  }
+  if (activeTransition) {
     return {
       ...order,
       previous_package_title: order.package_title,
-      package_title: sched.target_title,
+      package_title: activeTransition.target_title,
     }
   }
   return order
@@ -556,34 +601,38 @@ function isRecentlyChanged(
   allDeliveries: any[] = []
 ): boolean {
   if (field === 'package') {
-    const sched = order?.changed_fields?.scheduled_package
-    const effRaw =
-      (sched?.target_title && sched?.effective_date) ||
-      order?.changed_fields?.package_effective_date
-    if (effRaw) {
-      const effDateStr = String(effRaw).slice(0, 10)
-      const orderId = String(order?.id || '')
-      if (orderId && Array.isArray(allDeliveries) && allDeliveries.length > 0) {
-        const firstActiveFromEff = allDeliveries
-          .filter((d) => {
-            const dOrderId = String(d?.order_id || d?.orders?.id || '')
-            const dDate = String(d?.delivery_date || '').slice(0, 10)
-            const status = String(d?.status || '').toLowerCase()
-            return (
-              dOrderId === orderId &&
-              dDate >= effDateStr &&
-              status !== 'frozen' &&
-              status !== 'cancelled'
-            )
-          })
-          .map((d) => String(d.delivery_date).slice(0, 10))
-          .sort()
+    const transitions = getScheduledPackageTransitions(order)
+    const candidateDates = transitions.map((t) => t.effective_date)
+    const explicitEff = order?.changed_fields?.package_effective_date
+    if (explicitEff) candidateDates.push(String(explicitEff).slice(0, 10))
 
-        if (firstActiveFromEff.length > 0) {
-          return targetDateStr === firstActiveFromEff[0]
+    if (candidateDates.length > 0) {
+      const orderId = String(order?.id || '')
+      for (const effDateStr of candidateDates) {
+        if (orderId && Array.isArray(allDeliveries) && allDeliveries.length > 0) {
+          const firstActiveFromEff = allDeliveries
+            .filter((d) => {
+              const dOrderId = String(d?.order_id || d?.orders?.id || '')
+              const dDate = String(d?.delivery_date || '').slice(0, 10)
+              const status = String(d?.status || '').toLowerCase()
+              return (
+                dOrderId === orderId &&
+                dDate >= effDateStr &&
+                status !== 'frozen' &&
+                status !== 'cancelled'
+              )
+            })
+            .map((d) => String(d.delivery_date).slice(0, 10))
+            .sort()
+
+          if (firstActiveFromEff.length > 0 && targetDateStr === firstActiveFromEff[0]) {
+            return true
+          }
+        } else if (targetDateStr === effDateStr) {
+          return true
         }
       }
-      return targetDateStr === effDateStr
+      return false
     }
   }
 
