@@ -1,6 +1,6 @@
 // src/lib/dispatch-excel.ts
 import ExcelJS from 'exceljs'
-import { differenceInCalendarDays, parseISO } from 'date-fns'
+import { addDays, differenceInCalendarDays, format, isSaturday, parseISO } from 'date-fns'
 import { createClient } from '@/lib/supabase/client'
 
 const toUpperTR = (val: any): string => String(val ?? '').toLocaleUpperCase('tr-TR')
@@ -625,6 +625,58 @@ function isRecentlyChanged(
   }
 }
 
+function getWeekendFreezeStatus(
+  orderId: string,
+  deliveryNote: string,
+  selectedDate: string,
+  allDeliveries: any[] = []
+): 'none' | 'saturday_frozen' | 'sunday_frozen' {
+  if (!selectedDate) return 'none'
+  try {
+    const selObj = parseISO(selectedDate)
+    if (!isSaturday(selObj)) return 'none'
+
+    const noteUpper = String(deliveryNote || '').toLocaleUpperCase('tr-TR')
+    if (noteUpper.includes('PAZAR MENÜSÜ') || noteUpper.includes('CMT DONDURULDU')) {
+      return 'saturday_frozen'
+    }
+    if (noteUpper.includes('CUMARTESİ MENÜSÜ') || noteUpper.includes('PAZAR DONDURULDU')) {
+      return 'sunday_frozen'
+    }
+
+    if (orderId && Array.isArray(allDeliveries) && allDeliveries.length > 0) {
+      const sundayStr = format(addDays(selObj, 1), 'yyyy-MM-dd')
+      const hasFrozenSunday = allDeliveries.some((d) => {
+        const dOrderId = String(d?.order_id || d?.orders?.id || '')
+        const dDate = String(d?.delivery_date || '').slice(0, 10)
+        return dOrderId === orderId && dDate === sundayStr && String(d?.status || '') === 'frozen'
+      })
+      if (hasFrozenSunday) return 'sunday_frozen'
+    }
+  } catch {
+    return 'none'
+  }
+  return 'none'
+}
+
+function buildEffectiveDeliveryNote(
+  rawDeliveryNote: string,
+  weekendStatus: 'none' | 'saturday_frozen' | 'sunday_frozen'
+): string {
+  const note = String(rawDeliveryNote || '').trim()
+  const upper = note.toLocaleUpperCase('tr-TR')
+  if (
+    weekendStatus === 'sunday_frozen' &&
+    !upper.includes('PAZAR DONDURULDU') &&
+    !upper.includes('CUMARTESİ MENÜSÜ')
+  ) {
+    return note
+      ? `${note} | Sadece Cumartesi Menüsü (Pazar Donduruldu)`
+      : 'Sadece Cumartesi Menüsü (Pazar Donduruldu)'
+  }
+  return note
+}
+
 interface SnapshotRow {
   orderId: string
   orderNumber: string
@@ -724,6 +776,9 @@ export async function exportStyledDispatchExcel(
     const phaseLabel = get21DayPhaseInfo({ ...item, orders: order }, selectedDate).label
     const displayPkg = phaseLabel ? `${shortPkg} (${phaseLabel})` : shortPkg
     const deliveryNote = String(item.delivery_note || '').trim()
+    const rawDeliveryNote = String(item.delivery_note || '').trim()
+    const weekendStatus = getWeekendFreezeStatus(orderId, rawDeliveryNote, selectedDate, allDeliveries)
+    const effectiveDeliveryNote = buildEffectiveDeliveryNote(rawDeliveryNote, weekendStatus)
     const priorPackageCount = getPriorPackageCountForOrder(order, selectedDate, allDeliveries)
 
     return {
@@ -732,7 +787,7 @@ export async function exportStyledDispatchExcel(
       customerName: String(order.customer_name || '-'),
       displayPkg,
       dietitianInfo: extractDietitianAndCalorieNote(order),
-      customInfo: extractCustomizationNote(order, deliveryNote, {
+      customInfo: extractCustomizationNote(order, effectiveDeliveryNote, {
         packageDayIndex: priorPackageCount + 1,
       }),
       allergenNote: cleanAllergenNoteForKitchen(order.order_note),
@@ -740,13 +795,39 @@ export async function exportStyledDispatchExcel(
     }
   })
 
-  const removedRows: (SnapshotRow & { removedQty: number })[] = []
+  const isSelectedSaturday = (() => {
+    try {
+      return isSaturday(parseISO(selectedDate))
+    } catch {
+      return false
+    }
+  })()
+
+  const removedRows: (SnapshotRow & { removedQty: number; removedDayTags: string[] })[] = []
   if (prevSnapshot) {
     prevSnapshot.rows.forEach((r) => {
       const prevQty = Math.max(1, Number(r.qty || 1))
       const curQty = currentQtyMap.get(r.orderId) || 0
       if (curQty < prevQty) {
-        removedRows.push({ ...r, removedQty: prevQty - curQty })
+        const removedQty = prevQty - curQty
+        const removedDayTags: string[] = []
+
+        if (isSelectedSaturday) {
+          const activeItem = sorted.find(
+            (it) => String(it?.orders?.id || it?.order_id || '') === r.orderId
+          )
+          const activeNote = String(activeItem?.delivery_note || '')
+          const wStatus = getWeekendFreezeStatus(r.orderId, activeNote, selectedDate, allDeliveries)
+
+          if (removedQty === 1) {
+            if (wStatus === 'saturday_frozen') removedDayTags.push('CMT')
+            else if (wStatus === 'sunday_frozen') removedDayTags.push('PAZAR')
+          } else if (removedQty === 2 && curQty === 0) {
+            removedDayTags.push('CMT', 'PAZAR')
+          }
+        }
+
+        removedRows.push({ ...r, removedQty, removedDayTags })
       }
     })
   }
@@ -843,7 +924,9 @@ export async function exportStyledDispatchExcel(
 
     const qty = Math.max(1, Number(item.package_quantity || 1))
     const dietitianInfo = extractDietitianAndCalorieNote(order)
-    const deliveryNote = String(item.delivery_note || '').trim()
+    const rawDeliveryNote = String(item.delivery_note || '').trim()
+    const weekendStatus = getWeekendFreezeStatus(orderId, rawDeliveryNote, selectedDate, allDeliveries)
+    const deliveryNote = buildEffectiveDeliveryNote(rawDeliveryNote, weekendStatus)
     const allergenNote = cleanAllergenNoteForKitchen(order.order_note)
     const priorPackageCount = getPriorPackageCountForOrder(order, selectedDate, allDeliveries)
 
@@ -862,7 +945,12 @@ export async function exportStyledDispatchExcel(
 
     if (pkgChanged || calChanged) anyHighlightShown = true
 
-    const isMenuOverride = deliveryNote.toLocaleUpperCase('tr-TR').includes('PAZAR MENÜSÜ')
+    const deliveryNoteUpper = deliveryNote.toLocaleUpperCase('tr-TR')
+    const isMenuOverride =
+      deliveryNoteUpper.includes('PAZAR MENÜSÜ') ||
+      deliveryNoteUpper.includes('CUMARTESİ MENÜSÜ') ||
+      deliveryNoteUpper.includes('PAZAR DONDURULDU') ||
+      deliveryNoteUpper.includes('CMT DONDURULDU')
     const isNewlyAdded = Boolean(prevSnapshot) && (!prevRow || qty > prevRow.qty)
 
     for (let copyIdx = 0; copyIdx < qty; copyIdx++) {
@@ -937,12 +1025,28 @@ export async function exportStyledDispatchExcel(
 
     removedRows.forEach((rem) => {
       for (let i = 0; i < rem.removedQty; i++) {
+        const dayTag = rem.removedDayTags[i] || ''
+        const qtyLabel = dayTag
+          ? `1 PAKET\n(İPTAL / GİDEN - ${dayTag})`
+          : '1 PAKET\n(İPTAL / GİDEN)'
+        const dayDetailNote =
+          dayTag === 'CMT'
+            ? 'CUMARTESİ MENÜSÜ DONDURULDU / GİTTİ'
+            : dayTag === 'PAZAR'
+            ? 'PAZAR MENÜSÜ DONDURULDU / GİTTİ'
+            : ''
+        const remCustomInfo = dayDetailNote
+          ? rem.customInfo && rem.customInfo !== '-'
+            ? `${rem.customInfo} | ${dayDetailNote}`
+            : dayDetailNote
+          : rem.customInfo
+
         const row = ws.addRow([
-          toUpperTR('1 PAKET\n(İPTAL / GİDEN)'),
+          toUpperTR(qtyLabel),
           toUpperTR(rem.customerName),
           toUpperTR(rem.displayPkg),
           toUpperTR(rem.dietitianInfo),
-          toUpperTR(rem.customInfo),
+          toUpperTR(remCustomInfo),
           toUpperTR(rem.allergenNote),
           toUpperTR(rem.orderNumber),
         ])

@@ -518,10 +518,8 @@ export default function AdminDashboardPage() {
       const ph = String(ord.customer_phone || '').replace(/\D/g, '').slice(-10)
       const prof = (em && profileByEmail.get(em)) || (ph.length >= 7 && profileByPhone.get(ph))
       if (!prof) return ord
-      const profAllergy = String(prof.allergies || prof.allergy_notes || '').trim()
       return {
         ...ord,
-        order_note: String(ord.order_note || '').trim() ? ord.order_note : profAllergy || ord.order_note,
         age: ord.age || prof.age || null,
       }
     }

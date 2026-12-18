@@ -283,7 +283,7 @@ export async function POST(request: Request) {
       const { data: existing } = await supabase
         .from('orders')
         .select(
-          'customer_name, customer_phone, package_title, previous_package_title, full_address, district_name, neighborhood_name, dietitian_note, changed_fields, temp_address_changes, temp_address_notes, delivery_schedule_type, excluded_weekdays'
+          'customer_name, customer_phone, customer_email, order_note, package_title, previous_package_title, full_address, district_name, neighborhood_name, dietitian_note, changed_fields, temp_address_changes, temp_address_notes, delivery_schedule_type, excluded_weekdays'
         )
         .eq('id', orderId)
         .single()
@@ -510,7 +510,31 @@ export async function POST(request: Request) {
         updateFields.temp_address_notes = nextTempNotes
       }
 
-      if (order_note !== undefined) updateFields.order_note = String(order_note).trim()
+      if (order_note !== undefined) {
+        const cleanOrderNote = String(order_note).trim()
+        updateFields.order_note = cleanOrderNote || null
+
+        // Admin mutfak notunu sildiyse ve üye profilindeki alerji alanı aynı metinse onu da temizle
+        const prevOrderNote = String(existing?.order_note || '').trim()
+        if (!cleanOrderNote && prevOrderNote) {
+          const em = String(existing?.customer_email || '').trim().toLowerCase()
+          const ph10 = String(existing?.customer_phone || '').replace(/\D/g, '').slice(-10)
+          const profFilters: string[] = []
+          if (em) profFilters.push(`email.ilike.${em}`)
+          if (ph10.length >= 7) profFilters.push(`phone.ilike.%${ph10}%`)
+          if (profFilters.length > 0) {
+            const { data: matchedProfs } = await supabase
+              .from('profiles')
+              .select('id, allergies')
+              .or(profFilters.join(','))
+            for (const mp of matchedProfs || []) {
+              if (String(mp.allergies || '').trim() === prevOrderNote) {
+                await supabase.from('profiles').update({ allergies: null }).eq('id', mp.id)
+              }
+            }
+          }
+        }
+      }
       if (courier_note !== undefined) updateFields.courier_note = String(courier_note).trim()
       if (special_ops_note !== undefined)
         updateFields.special_ops_note = String(special_ops_note).trim()
