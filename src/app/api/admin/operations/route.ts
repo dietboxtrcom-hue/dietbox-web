@@ -253,6 +253,7 @@ export async function POST(request: Request) {
         orderId,
         customer_name,
         customer_phone,
+        customer_email,
         package_title,
         scheduled_package_title,
         package_effective_date,
@@ -298,6 +299,11 @@ export async function POST(request: Request) {
 
       if (customer_phone !== undefined && String(customer_phone).trim()) {
         updateFields.customer_phone = String(customer_phone).trim()
+      }
+
+      if (customer_email !== undefined) {
+        const cleanEmail = String(customer_email).trim().toLowerCase()
+        updateFields.customer_email = cleanEmail || null
       }
 
       if (cancel_scheduled_package) {

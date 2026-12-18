@@ -578,6 +578,7 @@ export default function MemberTrackingBoard({
         orderId: editingOrder.id,
         customer_name: editingOrder.customer_name || '',
         customer_phone: editingOrder.customer_phone || '',
+        customer_email: editingOrder.customer_email || '',
         package_title: editingOrder.package_title || '',
         district_name: editingOrder.district_name || '',
         neighborhood_name: editingOrder.neighborhood_name || '',
@@ -1574,6 +1575,21 @@ export default function MemberTrackingBoard({
                   value={editingOrder.customer_phone || ''}
                   onChange={(e) =>
                     setEditingOrder({ ...editingOrder, customer_phone: e.target.value })
+                  }
+                  className="w-full border border-slate-300 rounded-xl px-3.5 py-2 text-xs font-bold"
+                />
+              </div>
+
+              <div className="sm:col-span-2">
+                <label className="block text-xs font-bold text-slate-700 mb-1">
+                  E-Posta Adresi (Haftalık Menü Maili İçin)
+                </label>
+                <input
+                  type="email"
+                  placeholder="ornek@email.com"
+                  value={editingOrder.customer_email || ''}
+                  onChange={(e) =>
+                    setEditingOrder({ ...editingOrder, customer_email: e.target.value })
                   }
                   className="w-full border border-slate-300 rounded-xl px-3.5 py-2 text-xs font-bold"
                 />
