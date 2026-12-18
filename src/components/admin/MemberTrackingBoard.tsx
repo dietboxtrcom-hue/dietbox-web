@@ -105,8 +105,17 @@ function extractFixedDaysFromTitle(title: string): number {
 
 function buildConvertedTitle(pkgName: string, daysStr: string): string {
   if (!pkgName) return ''
-  if (hasFixedDaysInTitle(pkgName)) return pkgName
   const cleanDays = daysStr.trim()
+  if (hasFixedDaysInTitle(pkgName)) {
+    const fixedDays = extractFixedDaysFromTitle(pkgName)
+    const enteredDays = parseInt(cleanDays, 10) || 0
+    if (!enteredDays || enteredDays === fixedDays) return pkgName
+    // 21 Günlük dışındaki "5 Günlük ..." gibi başlıkların gün sayısını güncelle
+    if (/^\d+\s*(günlük|gunluk|gün|gun)\b/i.test(pkgName) && fixedDays !== 21) {
+      return pkgName.replace(/^\d+\s*(günlük|gunluk|gün|gun)\b/i, `${enteredDays} Günlük`)
+    }
+    return `${pkgName} (${enteredDays} Günlük)`
+  }
   return cleanDays ? `${pkgName} (${cleanDays} Günlük)` : pkgName
 }
 
@@ -593,9 +602,8 @@ export default function MemberTrackingBoard({
       if (cancelScheduledConvert) {
         payload.cancel_scheduled_package = true
       } else if (convertedTitle) {
-        const parsedConvertDays = isSelectedConvertPkgFixed
-          ? extractFixedDaysFromTitle(convertTargetPkg)
-          : parseInt(convertDays, 10) || 0
+        const parsedConvertDays =
+          parseInt(convertDays, 10) || extractFixedDaysFromTitle(convertTargetPkg) || 0
         payload.scheduled_package_title = convertedTitle
         payload.package_effective_date = convertEffectiveDate || todayStr
         if (parsedConvertDays > 0) {
@@ -802,7 +810,6 @@ export default function MemberTrackingBoard({
     }
   }
 
-  const isSelectedConvertPkgFixed = hasFixedDaysInTitle(convertTargetPkg)
   const activeTargetDatesCount = getTargetTempDates().length
   const firstUpcomingForEdit = editingOrderScheduledDates[0] || todayStr
   const isConvertFutureDated = Boolean(
@@ -1244,7 +1251,7 @@ export default function MemberTrackingBoard({
                   )}
 
                 <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
-                  <div className={isSelectedConvertPkgFixed ? 'sm:col-span-8' : 'sm:col-span-6'}>
+                  <div className="sm:col-span-6">
                     <label className="block text-[11px] font-bold text-purple-900 mb-1">
                       Yeni Paket Seçin
                     </label>
@@ -1252,9 +1259,12 @@ export default function MemberTrackingBoard({
                       value={convertTargetPkg}
                       onChange={(e) => {
                         const val = e.target.value
+                        const fixed = extractFixedDaysFromTitle(val)
+                        const nextDays = fixed > 0 ? String(fixed) : convertDays
                         setConvertTargetPkg(val)
+                        if (fixed > 0) setConvertDays(nextDays)
                         setCancelScheduledConvert(false)
-                        syncConvertPreview(val, convertDays, convertEffectiveDate)
+                        syncConvertPreview(val, nextDays, convertEffectiveDate)
                       }}
                       className="w-full border border-purple-300 bg-white rounded-xl px-3 py-2 text-xs font-bold"
                     >
@@ -1268,28 +1278,26 @@ export default function MemberTrackingBoard({
                     </select>
                   </div>
 
-                  {!isSelectedConvertPkgFixed && (
-                    <div className="sm:col-span-2">
-                      <label className="block text-[11px] font-bold text-purple-900 mb-1">
-                        Kaç Gün?
-                      </label>
-                      <input
-                        type="number"
-                        min={1}
-                        max={90}
-                        placeholder="16"
-                        value={convertDays}
-                        onChange={(e) => {
-                          const val = e.target.value
-                          setConvertDays(val)
-                          if (convertTargetPkg) {
-                            syncConvertPreview(convertTargetPkg, val, convertEffectiveDate)
-                          }
-                        }}
-                        className="w-full border border-purple-300 bg-white rounded-xl px-2.5 py-2 text-xs font-bold"
-                      />
-                    </div>
-                  )}
+                  <div className="sm:col-span-2">
+                    <label className="block text-[11px] font-bold text-purple-900 mb-1">
+                      Kaç Gün?
+                    </label>
+                    <input
+                      type="number"
+                      min={1}
+                      max={90}
+                      placeholder="5"
+                      value={convertDays}
+                      onChange={(e) => {
+                        const val = e.target.value
+                        setConvertDays(val)
+                        if (convertTargetPkg) {
+                          syncConvertPreview(convertTargetPkg, val, convertEffectiveDate)
+                        }
+                      }}
+                      className="w-full border border-purple-300 bg-white rounded-xl px-2.5 py-2 text-xs font-bold"
+                    />
+                  </div>
 
                   <div className="sm:col-span-4">
                     <label className="block text-[11px] font-bold text-purple-900 mb-1">
