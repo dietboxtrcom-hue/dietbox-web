@@ -15,6 +15,7 @@ import { DeliveryScheduleType } from '@/types/database'
 export interface ScheduledDeliveryDay {
   delivery_date: string // YYYY-MM-DD
   package_quantity: number // Normalde 1, Cumartesi çift pakette 2
+  delivery_note?: string
 }
 
 /**
@@ -304,6 +305,7 @@ export function generateDeliverySchedule(
       deliveries.push({
         delivery_date: prevSatStr,
         package_quantity: 1,
+        delivery_note: 'Sadece Pazar Menüsü (Pazar Başlangıç - Cmt Teslim)',
       })
       remainingPackages -= 1
     }

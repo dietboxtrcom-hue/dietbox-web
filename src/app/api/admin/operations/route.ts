@@ -14,7 +14,7 @@ function buildScheduleWithExclusions(
 ) {
   const holidaySet = new Set(holidayDates)
   const excludedSet = new Set(excludedWeekdays.map(Number))
-  const deliveries: { delivery_date: string; package_quantity: number }[] = []
+  const deliveries: { delivery_date: string; package_quantity: number; delivery_note?: string }[] = []
 
   let remaining = Math.max(1, Number(totalPackageDays) || 1)
   let current = parseISO(startDateStr)
@@ -23,7 +23,11 @@ function buildScheduleWithExclusions(
   if (isSunday(current) && scheduleType === 'every_day_sat_double' && remaining > 0) {
     const prevSatStr = format(subDays(current, 1), 'yyyy-MM-dd')
     if (!holidaySet.has(prevSatStr)) {
-      deliveries.push({ delivery_date: prevSatStr, package_quantity: 1 })
+      deliveries.push({
+        delivery_date: prevSatStr,
+        package_quantity: 1,
+        delivery_note: 'Sadece Pazar Menüsü (Pazar Başlangıç - Cmt Teslim)',
+      })
       remaining -= 1
     }
     current = addDays(current, 1)
@@ -232,6 +236,7 @@ export async function POST(request: Request) {
           delivery_date: d.delivery_date,
           package_quantity: d.package_quantity,
           status: 'scheduled',
+          ...(d.delivery_note ? { delivery_note: d.delivery_note } : {}),
         }))
         const { error: delErr } = await supabase.from('order_deliveries').insert(deliveryRows)
         if (delErr) {
@@ -430,6 +435,7 @@ export async function POST(request: Request) {
                 delivery_date: d.delivery_date,
                 package_quantity: d.package_quantity * dailyMultiplier,
                 status: 'scheduled',
+                ...(d.delivery_note ? { delivery_note: d.delivery_note } : {}),
               }))
             )
             if (insErr) {
@@ -831,6 +837,7 @@ export async function POST(request: Request) {
             delivery_date: d.delivery_date,
             package_quantity: d.package_quantity,
             status: 'scheduled',
+            ...(d.delivery_note ? { delivery_note: d.delivery_note } : {}),
           }))
         )
         if (insErr) {
@@ -985,6 +992,7 @@ export async function POST(request: Request) {
             delivery_date: d.delivery_date,
             package_quantity: d.package_quantity * dailyMultiplier,
             status: 'scheduled',
+            ...(d.delivery_note ? { delivery_note: d.delivery_note } : {}),
           }))
         )
         if (insErr) {
@@ -1159,6 +1167,7 @@ export async function POST(request: Request) {
                 delivery_date: d.delivery_date,
                 package_quantity: d.package_quantity,
                 status: 'scheduled',
+                ...(d.delivery_note ? { delivery_note: d.delivery_note } : {}),
               }))
             )
             if (insErr) {

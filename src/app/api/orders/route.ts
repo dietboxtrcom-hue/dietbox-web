@@ -192,6 +192,7 @@ export async function POST(request: Request) {
       delivery_date: d.delivery_date,
       package_quantity: d.package_quantity * dailyQtyMultiplier,
       status: isPendingPayment ? 'pending_payment' : 'scheduled',
+      ...(d.delivery_note ? { delivery_note: d.delivery_note } : {}),
     }))
 
     const { error: deliveriesError } = await supabase

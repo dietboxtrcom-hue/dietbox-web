@@ -253,23 +253,11 @@ export default function KuryeBlueCabExportPage() {
         ? addrChangedSinceLastExport
         : isTempAddress || isPermanentAddressChanged
 
-      const noteParts: string[] = []
-      if (tempNote) {
-        noteParts.push(tempNote)
-      }
-      if (order.courier_note && String(order.courier_note).trim()) {
-        const baseCourierNote = String(order.courier_note).trim()
-        if (!tempNote || baseCourierNote !== tempNote) {
-          noteParts.push(baseCourierNote)
-        }
-      }
-
-      const defaultNot = noteParts.join(' • ')
-      const defaultSaat = extractDeliveryTimeFromNotes(
-        tempNote,
-        order.courier_note,
-        order.order_note
-      )
+      const baseCourierNote = String(order.courier_note || '').trim()
+      const defaultNot = tempNote ? tempNote : baseCourierNote
+      const defaultSaat = tempNote
+        ? extractDeliveryTimeFromNotes(tempNote)
+        : extractDeliveryTimeFromNotes(baseCourierNote, order.order_note)
       const qty = Math.max(1, Number(item.package_quantity || 1))
 
       for (let copyIdx = 0; copyIdx < qty; copyIdx++) {
