@@ -1051,13 +1051,20 @@ export default function PackageConfigurator({
         {/* İlçe ve Mahalle Yan Yana */}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div>
-            <label className="block text-sm font-semibold text-red-600 mb-1.5">
-              Lütfen teslimat ilçesini seçin <span className="text-red-500">*</span>
+            <label
+              className={`block text-sm font-semibold mb-1.5 ${
+                currentDistrict ? 'text-slate-800' : 'text-red-600'
+              }`}
+            >
+              {currentDistrict ? 'Teslimat İlçesi' : 'Lütfen teslimat ilçesini seçin'}{' '}
+              <span className="text-red-500">*</span>
             </label>
             <select
               value={selectedDistrictId}
               onChange={(e) => handleDistrictChange(Number(e.target.value))}
-              className="w-full border border-red-400 rounded-lg px-3.5 py-2.5 text-sm text-slate-800 focus:outline-none focus:border-emerald-600"
+              className={`w-full border rounded-lg px-3.5 py-2.5 text-sm text-slate-800 focus:outline-none focus:border-emerald-600 ${
+                currentDistrict ? 'border-slate-300' : 'border-red-400'
+              }`}
             >
               {filteredDistricts.map((d) => (
                 <option key={d.id} value={d.id}>
@@ -1077,7 +1084,9 @@ export default function PackageConfigurator({
                 setProfileRegionApplied(false)
                 setSelectedNeighborhoodId(Number(e.target.value))
               }}
-              className="w-full border border-red-400 rounded-lg px-3.5 py-2.5 text-sm text-slate-800 focus:outline-none focus:border-emerald-600"
+              className={`w-full border rounded-lg px-3.5 py-2.5 text-sm text-slate-800 focus:outline-none focus:border-emerald-600 ${
+                currentNeighborhood ? 'border-slate-300' : 'border-red-400'
+              }`}
             >
               {activeNeighborhoods.length > 0 ? (
                 activeNeighborhoods.map((n) => (

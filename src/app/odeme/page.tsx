@@ -734,7 +734,7 @@ export default function CheckoutPage() {
               height_cm: normalizeHeightCm(heightCm),
               weight_kg: normalizeWeightKg(weightKg),
               ...(normalizeAge(age) !== null ? { age: normalizeAge(age) } : {}),
-              allergies: orderNote || null,
+              ...(orderNote.trim() ? { allergies: orderNote.trim() } : {}),
               invoice_type: invoiceType,
               tc_no: invoiceType === 'individual' ? tcNo : null,
               company_name: invoiceType === 'corporate' ? companyName : null,

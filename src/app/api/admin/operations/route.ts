@@ -618,6 +618,18 @@ export async function POST(request: Request) {
           .eq('status', 'pending_payment')
       }
 
+      if (
+        status === 'cancelled' ||
+        payment_status === 'failed' ||
+        payment_status === 'refunded'
+      ) {
+        await supabase
+          .from('order_deliveries')
+          .update({ status: 'cancelled' })
+          .eq('order_id', orderId)
+          .in('status', ['scheduled', 'preparing', 'pending_payment'])
+      }
+
       return NextResponse.json({ success: true, changed_fields: nextChanged, order: updatedRow })
     }
 

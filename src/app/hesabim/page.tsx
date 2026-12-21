@@ -626,6 +626,90 @@ export default function CustomerAccountPage() {
     }
   }
 
+  const handleFreezeFromDate = async (card: DisplayDeliveryCard, orderId: string) => {
+    const check = getFreezeEligibility(card.eligibilityDate)
+    if (!check.canFreeze) {
+      alert(check.reason)
+      return
+    }
+
+    if (
+      !confirm(
+        `${formatDateTR(
+          card.eligibilityDate
+        )} tarihinden itibaren kalan TÜM teslimatlarınızı kalıcı olarak dondurmak istiyor musunuz?`
+      )
+    )
+      return
+
+    setFreezingKey(`${card.cardKey}-from`)
+    const res = await fetch('/api/admin', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        action: 'freeze_from_date',
+        payload: {
+          orderId,
+          fromDate: card.eligibilityDate,
+        },
+      }),
+    })
+    const data = await res.json().catch(() => ({}))
+    setFreezingKey(null)
+    if (res.ok) {
+      alert(`${data.frozenCount || ''} teslimat gününüz donduruldu.`)
+      if (guestSearch) {
+        fetchOrdersFromApi({ searchQuery: guestSearch })
+      } else if (authUser) {
+        fetchOrdersFromApi({ userId: authUser.id, email: profile.email, phone: profile.phone })
+      }
+    } else {
+      alert(data.error || 'İşlem yapılamadı.')
+    }
+  }
+
+  const handleUnfreezeFromDate = async (card: DisplayDeliveryCard, orderId: string) => {
+    const check = getFreezeEligibility(card.eligibilityDate)
+    if (!check.canFreeze) {
+      alert(`Bu tarih için toplu geri alma süresi dolmuştur (${check.reason})`)
+      return
+    }
+
+    if (
+      !confirm(
+        `${formatDateTR(
+          card.eligibilityDate
+        )} tarihinden itibaren dondurulmuş TÜM günleri geri alıp tekrar aktif etmek istiyor musunuz?`
+      )
+    )
+      return
+
+    setFreezingKey(`${card.cardKey}-unfrom`)
+    const res = await fetch('/api/admin', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        action: 'unfreeze_from_date',
+        payload: {
+          orderId,
+          fromDate: card.eligibilityDate,
+        },
+      }),
+    })
+    const data = await res.json().catch(() => ({}))
+    setFreezingKey(null)
+    if (res.ok) {
+      alert(`${data.unfrozenCount || ''} gün geri alındı ve tekrar aktif edildi.`)
+      if (guestSearch) {
+        fetchOrdersFromApi({ searchQuery: guestSearch })
+      } else if (authUser) {
+        fetchOrdersFromApi({ userId: authUser.id, email: profile.email, phone: profile.phone })
+      }
+    } else {
+      alert(data.error || 'Toplu geri alma işlemi yapılamadı.')
+    }
+  }
+  
   const today = startOfDay(new Date())
   const todayIstanbulStr = format(getIstanbulNow().istanbulDayStart, 'yyyy-MM-dd')
 
@@ -1626,14 +1710,26 @@ export default function CustomerAccountPage() {
                                   <Snowflake className="w-3 h-3" /> Donduruldu
                                 </span>
                                 {freezeCheck.canFreeze && (
-                                  <button
-                                    type="button"
-                                    disabled={freezingKey === card.cardKey}
-                                    onClick={() => handleUnfreezeDelivery(card, order.id)}
-                                    className="w-full bg-white hover:bg-amber-50 text-amber-800 border border-amber-300 font-bold py-1 rounded-lg text-[10.5px] cursor-pointer transition"
-                                  >
-                                    {freezingKey === card.cardKey ? '...' : 'Geri Al'}
-                                  </button>
+                                  <div className="space-y-1">
+                                    <button
+                                      type="button"
+                                      disabled={freezingKey === card.cardKey}
+                                      onClick={() => handleUnfreezeDelivery(card, order.id)}
+                                      className="w-full bg-white hover:bg-amber-50 text-amber-800 border border-amber-300 font-bold py-1 rounded-lg text-[10.5px] cursor-pointer transition"
+                                    >
+                                      {freezingKey === card.cardKey ? '...' : 'Geri Al'}
+                                    </button>
+                                    <button
+                                      type="button"
+                                      disabled={freezingKey === `${card.cardKey}-unfrom`}
+                                      onClick={() => handleUnfreezeFromDate(card, order.id)}
+                                      className="w-full bg-amber-600 hover:bg-emerald-600 text-white font-bold py-1 px-1 rounded-lg text-[9.5px] leading-tight cursor-pointer transition"
+                                    >
+                                      {freezingKey === `${card.cardKey}-unfrom`
+                                        ? '...'
+                                        : 'Bu Tarihten İtibaren Geri Al'}
+                                    </button>
+                                  </div>
                                 )}
                               </div>
                             )}
@@ -1645,15 +1741,28 @@ export default function CustomerAccountPage() {
                             )}
 
                             {isScheduled && freezeCheck.canFreeze && (
-                              <button
-                                type="button"
-                                disabled={freezingKey === card.cardKey}
-                                title={freezeCheck.reason}
-                                onClick={() => handleFreezeDelivery(card, order.id)}
-                                className="w-full bg-blue-600 hover:bg-blue-700 text-white font-bold py-1.5 rounded-lg text-[11px] cursor-pointer transition"
-                              >
-                                {freezingKey === card.cardKey ? '...' : 'Günü Dondur'}
-                              </button>
+                              <div className="space-y-1">
+                                <button
+                                  type="button"
+                                  disabled={freezingKey === card.cardKey}
+                                  title={freezeCheck.reason}
+                                  onClick={() => handleFreezeDelivery(card, order.id)}
+                                  className="w-full bg-blue-600 hover:bg-blue-700 text-white font-bold py-1.5 rounded-lg text-[11px] cursor-pointer transition"
+                                >
+                                  {freezingKey === card.cardKey ? '...' : 'Günü Dondur'}
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={freezingKey === `${card.cardKey}-from`}
+                                  title={freezeCheck.reason}
+                                  onClick={() => handleFreezeFromDate(card, order.id)}
+                                  className="w-full bg-slate-800 hover:bg-red-600 text-white font-bold py-1 px-1 rounded-lg text-[9.5px] leading-tight cursor-pointer transition"
+                                >
+                                  {freezingKey === `${card.cardKey}-from`
+                                    ? '...'
+                                    : 'Bu Tarihten İtibaren Dondur'}
+                                </button>
+                              </div>
                             )}
 
                             {isFutureButLocked && (

@@ -227,6 +227,8 @@ export async function POST(request: Request) {
       'lookup_customer_orders',
       'freeze_delivery_day',
       'unfreeze_delivery_day',
+      'freeze_from_date',
+      'unfreeze_from_date',
     ])
 
     if (!customerAllowedActions.has(action) && !isAdmin) {
@@ -802,11 +804,18 @@ export async function POST(request: Request) {
       return NextResponse.json({ success: true, newEndDate })
     }
 
-    // 9.2 BU TARİHTEN İTİBAREN TAMAMEN DONDUR (Sadece Admin)
+    // 9.2 BU TARİHTEN İTİBAREN TAMAMEN DONDUR (Admin Süresiz, Üye İçin 12:00 Kuralı)
     if (action === 'freeze_from_date') {
       const { orderId, fromDate } = payload as { orderId: string; fromDate: string }
       if (!orderId || !fromDate) {
         return NextResponse.json({ error: 'Sipariş ID ve başlangıç tarihi zorunlu.' }, { status: 400 })
+      }
+
+      if (!isAdmin) {
+        const freezeCheck = getFreezeEligibility(fromDate, new Date())
+        if (!freezeCheck.canFreeze) {
+          return NextResponse.json({ error: freezeCheck.reason }, { status: 400 })
+        }
       }
 
       const { data: toFreeze, error: fetchErr } = await supabase
@@ -841,11 +850,21 @@ export async function POST(request: Request) {
       return NextResponse.json({ success: true, frozenCount: ids.length })
     }
 
-    // 9.3 BU TARİHTEN İTİBAREN TOPLU GERİ AL (Sadece Admin)
+    // 9.3 BU TARİHTEN İTİBAREN TOPLU GERİ AL (Admin Süresiz, Üye İçin 12:00 Kuralı)
     if (action === 'unfreeze_from_date') {
       const { orderId, fromDate } = payload as { orderId: string; fromDate: string }
       if (!orderId || !fromDate) {
         return NextResponse.json({ error: 'Sipariş ID ve başlangıç tarihi zorunlu.' }, { status: 400 })
+      }
+
+      if (!isAdmin) {
+        const freezeCheck = getFreezeEligibility(fromDate, new Date())
+        if (!freezeCheck.canFreeze) {
+          return NextResponse.json(
+            { error: `Bu tarih için geri alma süresi dolmuştur (${freezeCheck.reason})` },
+            { status: 400 }
+          )
+        }
       }
 
       const { data: toUnfreeze, error: fetchErr } = await supabase
