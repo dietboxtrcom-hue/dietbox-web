@@ -627,11 +627,19 @@ export async function POST(request: Request) {
         frozenDateForMail = sundayDateStr
         packagesToAppend = 1
       } else {
-        const { error: uErr } = await supabase
+        const { data: updatedRows, error: uErr } = await supabase
           .from('order_deliveries')
           .update({ status: 'frozen' })
           .eq('id', deliveryId)
+          .eq('status', 'scheduled')
+          .select('id')
         if (uErr) throw uErr
+        if (!updatedRows || updatedRows.length === 0) {
+          return NextResponse.json(
+            { error: 'Bu gün az önce donduruldu, lütfen sayfayı yenileyin.' },
+            { status: 409 }
+          )
+        }
 
         packagesToAppend = Math.max(1, Number(targetDelivery.package_quantity || 1))
       }
@@ -760,13 +768,14 @@ export async function POST(request: Request) {
         return NextResponse.json({ error: 'Bu gün zaten aktif durumda.' }, { status: 400 })
       }
 
-      // Tek gün dondurmada paket sonuna eklenen +1 günü geri çek
+      // Tek gün dondurmada paket sonuna eklenen +1 günü geri çek (önceki günlere asla dokunma)
       if (packagesToRemove > 0) {
         const { data: tailRows } = await supabase
           .from('order_deliveries')
           .select('*')
           .eq('order_id', orderId)
           .eq('status', 'scheduled')
+          .gt('delivery_date', targetDelivery.delivery_date)
           .neq('id', deliveryId)
           .order('delivery_date', { ascending: false })
 
@@ -927,11 +936,11 @@ export async function POST(request: Request) {
           .select('*')
           .eq('order_id', orderId)
           .eq('status', 'scheduled')
+          .gt('delivery_date', fromDate)
           .order('delivery_date', { ascending: false })
 
         for (const row of tailRows || []) {
           if (packagesToRemove <= 0) break
-          if (unfrozenIds.has(row.id)) continue
           const rowQty = Math.max(1, Number(row.package_quantity || 1))
           if (rowQty > packagesToRemove) {
             await supabase
