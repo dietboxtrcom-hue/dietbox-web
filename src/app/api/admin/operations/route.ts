@@ -1252,17 +1252,16 @@ export async function POST(request: Request) {
 
         if (allergies) {
           const existingNote = String(ord.order_note || '').trim()
-          if (!existingNote) {
+          if (existingNote !== allergies) {
             patch.order_note = allergies
-          } else if (
-            !existingNote.toLocaleLowerCase('tr-TR').includes(allergies.toLocaleLowerCase('tr-TR'))
-          ) {
-            patch.order_note = `${existingNote} | ${allergies}`
           }
         }
 
-        if (courierNote && !String(ord.courier_note || '').trim()) {
-          patch.courier_note = courierNote
+        if (courierNote) {
+          const existingCourier = String(ord.courier_note || '').trim()
+          if (existingCourier !== courierNote) {
+            patch.courier_note = courierNote
+          }
         }
 
         if (Object.keys(patch).length > 0) {

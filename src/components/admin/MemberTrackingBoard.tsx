@@ -249,8 +249,18 @@ export default function MemberTrackingBoard({
         (sum, d) => sum + Number(d.package_quantity || 1),
         0
       )
-      const daysUntilEnd = o.estimated_end_date
-        ? differenceInCalendarDays(parseISO(o.estimated_end_date), parseISO(todayStr))
+      const latestActiveDeliveryDate = list
+        .filter((d) => ['scheduled', 'preparing', 'delivered'].includes(d.status))
+        .reduce(
+          (max, d) =>
+            String(d.delivery_date || '') > max
+              ? String(d.delivery_date).slice(0, 10)
+              : max,
+          ''
+        )
+      const effectiveEndDate = latestActiveDeliveryDate || o.estimated_end_date
+      const daysUntilEnd = effectiveEndDate
+        ? differenceInCalendarDays(parseISO(effectiveEndDate), parseISO(todayStr))
         : 999
 
       const shortPackage = getShortPackageName(o.package_title || '')
@@ -292,6 +302,7 @@ export default function MemberTrackingBoard({
 
       return {
         ...o,
+        estimated_end_date: effectiveEndDate,
         shortPackage,
         scheduledShortPackage,
         scheduledEffectiveDate: scheduledPkgObj?.effective_date || '',
