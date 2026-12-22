@@ -3,9 +3,32 @@ import { NextResponse } from 'next/server'
 import { writeFile, mkdir } from 'fs/promises'
 import path from 'path'
 import sharp from 'sharp'
-import { createAdminClient } from '@/lib/supabase/server'
+import { S3Client, PutObjectCommand } from '@aws-sdk/client-s3'
 
 const OPTIMIZABLE_IMAGE_EXTS = new Set(['.jpg', '.jpeg', '.png', '.webp', '.avif', '.tiff'])
+
+function getR2Client() {
+  const accountId = process.env.R2_ACCOUNT_ID
+  const accessKeyId = process.env.R2_ACCESS_KEY_ID
+  const secretAccessKey = process.env.R2_SECRET_ACCESS_KEY
+  const bucket = process.env.R2_BUCKET_NAME
+  const publicUrl = (process.env.R2_PUBLIC_URL || '').replace(/\/+$/, '')
+
+  if (!accountId || !accessKeyId || !secretAccessKey || !bucket || !publicUrl) {
+    return null
+  }
+
+  const client = new S3Client({
+    region: 'auto',
+    endpoint: `https://${accountId}.r2.cloudflarestorage.com`,
+    credentials: {
+      accessKeyId,
+      secretAccessKey,
+    },
+  })
+
+  return { client, bucket, publicUrl }
+}
 
 export async function POST(request: Request) {
   try {
@@ -50,32 +73,25 @@ export async function POST(request: Request) {
     }
 
     const fileName = `${baseName}-${Date.now()}${finalExt}`
+    const objectKey = `packages/${fileName}`
 
-    // 1. Önce Supabase Storage 'uploads' bucket'ına yüklemeyi dene
-    try {
-      const supabase = createAdminClient()
-      const { error: uploadErr } = await supabase.storage
-        .from('uploads')
-        .upload(`packages/${fileName}`, buffer, {
-          contentType: finalContentType,
-          cacheControl: '31536000',
-          upsert: true,
+    // 1. Önce Cloudflare R2'ye yükle
+    const r2 = getR2Client()
+    if (r2) {
+      await r2.client.send(
+        new PutObjectCommand({
+          Bucket: r2.bucket,
+          Key: objectKey,
+          Body: buffer,
+          ContentType: finalContentType,
+          CacheControl: 'public, max-age=31536000, immutable',
         })
+      )
 
-      if (!uploadErr) {
-        const { data: pubUrl } = supabase.storage
-          .from('uploads')
-          .getPublicUrl(`packages/${fileName}`)
-
-        if (pubUrl?.publicUrl) {
-          return NextResponse.json({ url: pubUrl.publicUrl })
-        }
-      }
-    } catch {
-      // Supabase Storage kapalıysa yerel klasöre devam et
+      return NextResponse.json({ url: `${r2.publicUrl}/${objectKey}` })
     }
 
-    // 2. Yerel bilgisayar (public/uploads) kaydı
+    // 2. R2 ayarları tanımlı değilse yerel bilgisayar (public/uploads) kaydı
     const uploadDir = path.join(process.cwd(), 'public', 'uploads')
     await mkdir(uploadDir, { recursive: true })
     const filePath = path.join(uploadDir, fileName)
