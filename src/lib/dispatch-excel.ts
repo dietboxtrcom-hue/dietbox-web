@@ -710,20 +710,21 @@ function getWeekendFreezeStatus(
 
 function buildEffectiveDeliveryNote(
   rawDeliveryNote: string,
-  weekendStatus: 'none' | 'saturday_frozen' | 'sunday_frozen'
+  _weekendStatus: 'none' | 'saturday_frozen' | 'sunday_frozen'
 ): string {
-  const note = String(rawDeliveryNote || '').trim()
-  const upper = note.toLocaleUpperCase('tr-TR')
-  if (
-    weekendStatus === 'sunday_frozen' &&
-    !upper.includes('PAZAR DONDURULDU') &&
-    !upper.includes('CUMARTESİ MENÜSÜ')
-  ) {
-    return note
-      ? `${note} | Sadece Cumartesi Menüsü (Pazar Donduruldu)`
-      : 'Sadece Cumartesi Menüsü (Pazar Donduruldu)'
-  }
-  return note
+  const chunks = String(rawDeliveryNote || '')
+    .split('|')
+    .map((c) => c.trim())
+    .filter((c) => {
+      if (!c) return false
+      const upper = c.toLocaleUpperCase('tr-TR')
+      // Tek paketler otomatik Cumartesi yazıldığı için Excel'de gizle; sadece Pazar menüsü kalsın
+      if (upper.includes('CUMARTESİ MENÜSÜ') || upper.includes('PAZAR DONDURULDU')) {
+        return false
+      }
+      return true
+    })
+  return chunks.join(' | ')
 }
 
 interface SnapshotRow {
@@ -997,8 +998,6 @@ export async function exportStyledDispatchExcel(
     const deliveryNoteUpper = deliveryNote.toLocaleUpperCase('tr-TR')
     const isMenuOverride =
       deliveryNoteUpper.includes('PAZAR MENÜSÜ') ||
-      deliveryNoteUpper.includes('CUMARTESİ MENÜSÜ') ||
-      deliveryNoteUpper.includes('PAZAR DONDURULDU') ||
       deliveryNoteUpper.includes('CMT DONDURULDU')
     const isNewlyAdded = Boolean(prevSnapshot) && (!prevRow || qty > prevRow.qty)
 
