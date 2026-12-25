@@ -2,7 +2,7 @@
 import { NextResponse } from 'next/server'
 import { addDays, format, getDay, isSaturday, isSunday, parseISO, subDays } from 'date-fns'
 import { createAdminClient } from '@/lib/supabase/server'
-import { getFreezeEligibility } from '@/lib/calendar-engine'
+import { getEffectiveDeliveryEndDate, getFreezeEligibility } from '@/lib/calendar-engine'
 import { getAdminSessionFromRequest } from '@/lib/admin-auth'
 
 function buildScheduleWithExclusions(
@@ -63,7 +63,9 @@ function buildScheduleWithExclusions(
   }
 
   const estimatedEndDate =
-    deliveries.length > 0 ? deliveries[deliveries.length - 1].delivery_date : startDateStr
+    deliveries.length > 0
+      ? getEffectiveDeliveryEndDate(deliveries[deliveries.length - 1], scheduleType)
+      : startDateStr
 
   return { deliveries, estimatedEndDate }
 }
@@ -1192,13 +1194,15 @@ export async function POST(request: Request) {
       // Güncel bitiş tarihini bul ve orders tablosunu güncelle
       const { data: finalRows } = await supabase
         .from('order_deliveries')
-        .select('delivery_date')
+        .select('delivery_date, package_quantity, delivery_note')
         .eq('order_id', orderId)
         .in('status', ['scheduled', 'preparing', 'delivered'])
         .order('delivery_date', { ascending: false })
         .limit(1)
 
-      const newEndDate = finalRows?.[0]?.delivery_date || order.estimated_end_date
+      const newEndDate =
+        getEffectiveDeliveryEndDate(finalRows?.[0], order.delivery_schedule_type) ||
+        order.estimated_end_date
 
       const { error: updErr } = await supabase
         .from('orders')

@@ -4,6 +4,7 @@
 import { useMemo, useState } from 'react'
 import { addDays, differenceInCalendarDays, format, parseISO } from 'date-fns'
 import { formatTRY } from '@/lib/pricing-engine'
+import { getEffectiveDeliveryEndDate } from '@/lib/calendar-engine'
 import { getShortPackageName, extractDietitianAndCalorieNote } from '@/lib/dispatch-excel'
 import {
   Search,
@@ -249,16 +250,16 @@ export default function MemberTrackingBoard({
         (sum, d) => sum + Number(d.package_quantity || 1),
         0
       )
-      const latestActiveDeliveryDate = list
+      const latestActiveDelivery = list
         .filter((d) => ['scheduled', 'preparing', 'delivered'].includes(d.status))
-        .reduce(
-          (max, d) =>
-            String(d.delivery_date || '') > max
-              ? String(d.delivery_date).slice(0, 10)
-              : max,
-          ''
-        )
-      const effectiveEndDate = latestActiveDeliveryDate || o.estimated_end_date
+        .reduce<any | null>((latest, d) => {
+          const dStr = String(d.delivery_date || '').slice(0, 10)
+          const lStr = String(latest?.delivery_date || '').slice(0, 10)
+          return dStr > lStr ? d : latest
+        }, null)
+      const effectiveEndDate =
+        getEffectiveDeliveryEndDate(latestActiveDelivery, o.delivery_schedule_type) ||
+        o.estimated_end_date
       const daysUntilEnd = effectiveEndDate
         ? differenceInCalendarDays(parseISO(effectiveEndDate), parseISO(todayStr))
         : 999

@@ -354,11 +354,39 @@ export function generateDeliverySchedule(
 
   const estimatedEndDate =
     deliveries.length > 0
-      ? deliveries[deliveries.length - 1].delivery_date
+      ? getEffectiveDeliveryEndDate(deliveries[deliveries.length - 1], scheduleType)
       : startDateStr
 
   return {
     deliveries,
     estimatedEndDate,
+  }
+}
+
+/**
+ * Son aktif teslimat Cumartesi ise ve Pazar menüsünü de içeriyorsa
+ * (H.Sonu Dahil >= 2 paket veya 'Pazar Menüsü' notu) gerçek bitiş tarihini Pazar (+1 gün) döner.
+ */
+export function getEffectiveDeliveryEndDate(
+  delivery?: {
+    delivery_date?: string | null
+    package_quantity?: number | null
+    delivery_note?: string | null
+  } | null,
+  scheduleType?: string | null
+): string {
+  if (!delivery?.delivery_date) return ''
+  const dateStr = String(delivery.delivery_date).slice(0, 10)
+  try {
+    const dt = parseISO(dateStr)
+    if (!isSaturday(dt)) return dateStr
+    const qty = Number(delivery.package_quantity || 1)
+    const noteUpper = String(delivery.delivery_note || '').toLocaleUpperCase('tr-TR')
+    const includesSunday =
+      noteUpper.includes('PAZAR MENÜSÜ') ||
+      (scheduleType === 'every_day_sat_double' && qty >= 2)
+    return includesSunday ? format(addDays(dt, 1), 'yyyy-MM-dd') : dateStr
+  } catch {
+    return dateStr
   }
 }

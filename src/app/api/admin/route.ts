@@ -2,7 +2,7 @@
 import { NextResponse } from 'next/server'
 import { createAdminClient } from '@/lib/supabase/server'
 import { sendFreezeEmails } from '@/lib/mailer'
-import { getFreezeEligibility } from '@/lib/calendar-engine'
+import { getEffectiveDeliveryEndDate, getFreezeEligibility } from '@/lib/calendar-engine'
 import {
   ADMIN_COOKIE_NAME,
   createAdminToken,
@@ -114,7 +114,10 @@ async function appendPackagesToOrder({
     if (mergeErr) throw mergeErr
 
     remainingQty -= 1
-    finalEndDate = lastRow.delivery_date
+    finalEndDate = getEffectiveDeliveryEndDate(
+      { delivery_date: lastRow.delivery_date, package_quantity: 2, delivery_note: null },
+      scheduleType
+    )
   }
 
   while (remainingQty > 0) {
@@ -140,7 +143,10 @@ async function appendPackagesToOrder({
     if (insErr) throw insErr
 
     cursorDate = nextDate
-    finalEndDate = nextDate
+    finalEndDate = getEffectiveDeliveryEndDate(
+      { delivery_date: nextDate, package_quantity: putQty, delivery_note: null },
+      scheduleType
+    )
     remainingQty -= putQty
   }
 
@@ -562,14 +568,21 @@ export async function POST(request: Request) {
         isSaturday(parseISO(targetDelivery.delivery_date)) &&
         Number(targetDelivery.package_quantity || 1) === 2
 
+      const targetNoteUpper = String(targetDelivery.delivery_note || '').toLocaleUpperCase('tr-TR')
+      const isSundayStartOnly =
+        isSaturday(parseISO(targetDelivery.delivery_date)) &&
+        Number(targetDelivery.package_quantity || 1) === 1 &&
+        targetNoteUpper.includes('PAZAR BAŞLANGIÇ')
+
       const isRemainingSundayOnly =
         isSaturday(parseISO(targetDelivery.delivery_date)) &&
         Number(targetDelivery.package_quantity || 1) === 1 &&
-        String(targetDelivery.delivery_note || '').toLocaleUpperCase('tr-TR').includes('PAZAR MENÜSÜ')
+        !isSundayStartOnly &&
+        targetNoteUpper.includes('CMT DONDURULDU')
 
       const sundayDateStr = format(addDays(parseISO(targetDelivery.delivery_date), 1), 'yyyy-MM-dd')
 
-      let frozenDateForMail = targetDelivery.delivery_date
+      let frozenDateForMail = isSundayStartOnly ? sundayDateStr : targetDelivery.delivery_date
       let packagesToAppend = 1
 
       if (isSatDouble && freezePart === 'sunday') {
@@ -711,11 +724,17 @@ export async function POST(request: Request) {
       }
 
       const noteUpper = String(targetDelivery.delivery_note || '').toLocaleUpperCase('tr-TR')
+      const isSundayStartOnly =
+        isSaturday(targetDateObj) &&
+        Number(targetDelivery.package_quantity || 1) === 1 &&
+        noteUpper.includes('PAZAR BAŞLANGIÇ')
+
       const isSatOnlyFrozen =
         isSaturday(targetDateObj) &&
         targetDelivery.status === 'scheduled' &&
         Number(targetDelivery.package_quantity || 1) === 1 &&
-        noteUpper.includes('PAZAR MENÜSÜ') &&
+        !isSundayStartOnly &&
+        noteUpper.includes('CMT DONDURULDU') &&
         freezePart === 'saturday'
 
       const isSundayFrozenRow = isSunday(targetDateObj) && targetDelivery.status === 'frozen'
@@ -760,7 +779,12 @@ export async function POST(request: Request) {
       } else if (targetDelivery.status === 'frozen') {
         await supabase
           .from('order_deliveries')
-          .update({ status: 'scheduled', delivery_note: null })
+          .update({
+            status: 'scheduled',
+            delivery_note: isSundayStartOnly
+              ? 'Sadece Pazar Menüsü (Pazar Başlangıç - Cmt Teslim)'
+              : null,
+          })
           .eq('id', deliveryId)
         // Kalıcı toplu dondurmada sona gün eklenmediği için sondan silme yapma
         packagesToRemove = isBulkFrozen ? 0 : Math.max(1, Number(targetDelivery.package_quantity || 1))
@@ -796,15 +820,20 @@ export async function POST(request: Request) {
       }
 
       // Bitiş tarihini ve sipariş durumunu tazele
-      const { data: remainingActive } = await supabase
-        .from('order_deliveries')
-        .select('delivery_date')
-        .eq('order_id', orderId)
-        .in('status', ['scheduled', 'preparing', 'delivered'])
-        .order('delivery_date', { ascending: false })
-        .limit(1)
+      const [{ data: orderMeta }, { data: remainingActive }] = await Promise.all([
+        supabase.from('orders').select('delivery_schedule_type').eq('id', orderId).single(),
+        supabase
+          .from('order_deliveries')
+          .select('delivery_date, package_quantity, delivery_note')
+          .eq('order_id', orderId)
+          .in('status', ['scheduled', 'preparing', 'delivered'])
+          .order('delivery_date', { ascending: false })
+          .limit(1),
+      ])
 
-      const newEndDate = remainingActive?.[0]?.delivery_date || targetDelivery.delivery_date
+      const newEndDate =
+        getEffectiveDeliveryEndDate(remainingActive?.[0], orderMeta?.delivery_schedule_type) ||
+        targetDelivery.delivery_date
       await supabase
         .from('orders')
         .update({ estimated_end_date: newEndDate, status: 'active' })
@@ -955,15 +984,20 @@ export async function POST(request: Request) {
         }
       }
 
-      const { data: remainingActive } = await supabase
-        .from('order_deliveries')
-        .select('delivery_date')
-        .eq('order_id', orderId)
-        .in('status', ['scheduled', 'preparing', 'delivered'])
-        .order('delivery_date', { ascending: false })
-        .limit(1)
+      const [{ data: orderMeta }, { data: remainingActive }] = await Promise.all([
+        supabase.from('orders').select('delivery_schedule_type').eq('id', orderId).single(),
+        supabase
+          .from('order_deliveries')
+          .select('delivery_date, package_quantity, delivery_note')
+          .eq('order_id', orderId)
+          .in('status', ['scheduled', 'preparing', 'delivered'])
+          .order('delivery_date', { ascending: false })
+          .limit(1),
+      ])
 
-      const newEndDate = remainingActive?.[0]?.delivery_date || fromDate
+      const newEndDate =
+        getEffectiveDeliveryEndDate(remainingActive?.[0], orderMeta?.delivery_schedule_type) ||
+        fromDate
       await supabase
         .from('orders')
         .update({ estimated_end_date: newEndDate, status: 'active' })

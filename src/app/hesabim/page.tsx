@@ -95,10 +95,34 @@ function buildDeliveryCards(deliveries: any[]): DisplayDeliveryCard[] {
     const isSat = isSaturday(parseISO(dateStr))
     const qty = Number(del.package_quantity || 1)
     const noteUpper = String(del.delivery_note || '').toLocaleUpperCase('tr-TR')
+    const isSundayStartOnly =
+      isSat && qty === 1 && noteUpper.includes('PAZAR BAŞLANGIÇ')
     const isSundayOnlyLeft =
-      isSat && del.status === 'scheduled' && qty === 1 && noteUpper.includes('PAZAR MENÜSÜ')
+      isSat &&
+      del.status === 'scheduled' &&
+      qty === 1 &&
+      !isSundayStartOnly &&
+      noteUpper.includes('CMT DONDURULDU')
 
-    if (isSat && del.status === 'scheduled' && qty === 2) {
+    if (isSundayStartOnly) {
+      const sunStr = format(addDays(parseISO(dateStr), 1), 'yyyy-MM-dd')
+      cards.push({
+        cardKey: `${del.id}-sun-start`,
+        deliveryId: del.id,
+        displayDate: sunStr,
+        eligibilityDate: dateStr,
+        packageQuantity: 1,
+        status: del.status,
+        freezePart: 'full',
+        subtitle:
+          del.status === 'pending_payment'
+            ? '1 Paket • Pazar Menüsü (Havale Bekliyor)'
+            : del.status === 'frozen'
+            ? 'Pazar Donduruldu (Pazar Başlangıç)'
+            : '1 Paket • Pazar Menüsü (Cmt Teslim)',
+        tempAddressDate: dateStr,
+      })
+    } else if (isSat && del.status === 'scheduled' && qty === 2) {
       const sunStr = format(addDays(parseISO(dateStr), 1), 'yyyy-MM-dd')
       cards.push({
         cardKey: `${del.id}-sat`,
